@@ -1,26 +1,26 @@
 # Known debt. Lower it with: python -m tests.fitness.ratchet
 
 [file_lines]
-".lib/metadata/download.py" = 376
-".lib/metadata/tagger.py" = 411
 ".lib/utils/paths.py" = 311
 "dashboard.py" = 411
 "spoty_exporter_MK1.py" = 326
+"spotyt/audio/tagger.py" = 411
+"spotyt/download/ytdlp.py" = 376
 "yt_FetchMK1.py" = 920
 "yt_PushMK1.py" = 337
 "yt_searchtMK1.py" = 673
 
 [function_lines]
 ".debug/json_sync.py::sync_json_with_mp3s" = 102
-".lib/metadata/download.py::run_yt_dlp_with_context" = 157
-".lib/metadata/tagger.py::tag_from_enriched" = 104
-".lib/metadata/tagger.py::tag_mp3" = 220
 "dashboard.py::create_playlist_page" = 113
 "dashboard.py::download_audio_page" = 72
 "dashboard.py::export_spotify_page" = 69
 "dashboard.py::search_youtube_page" = 81
 "spoty_exporter_MK1.py::run_cli_mode" = 104
 "spoty_exporter_MK1.py::run_interactive_mode" = 95
+"spotyt/audio/tagger.py::tag_from_enriched" = 104
+"spotyt/audio/tagger.py::tag_mp3" = 220
+"spotyt/download/ytdlp.py::run_yt_dlp_with_context" = 157
 "spotyt/spotify/playlists.py::get_user_playlists" = 79
 "spotyt/spotify/tracks.py::get_liked_songs" = 94
 "spotyt/spotify/tracks.py::get_tracks_from_playlist" = 83
@@ -37,10 +37,6 @@
 
 [complexity]
 ".debug/json_sync.py::sync_json_with_mp3s" = 12
-".lib/metadata/download.py::run_yt_dlp_with_context" = 20
-".lib/metadata/download.py::search_youtube_for_lyrics" = 15
-".lib/metadata/tagger.py::tag_from_enriched" = 26
-".lib/metadata/tagger.py::tag_mp3" = 51
 "dashboard.py::create_playlist_page" = 22
 "dashboard.py::download_audio_page" = 12
 "dashboard.py::search_youtube_page" = 15
@@ -48,6 +44,10 @@
 "spoty_exporter_MK1.py::run_cli_mode" = 18
 "spoty_exporter_MK1.py::run_interactive_mode" = 16
 "spotyt/audio/files.py::check_song_file" = 13
+"spotyt/audio/tagger.py::tag_from_enriched" = 26
+"spotyt/audio/tagger.py::tag_mp3" = 51
+"spotyt/download/ytdlp.py::run_yt_dlp_with_context" = 20
+"spotyt/download/ytdlp.py::search_youtube_for_lyrics" = 15
 "spotyt/spotify/playlists.py::get_user_playlists" = 12
 "spotyt/spotify/tracks.py::get_liked_songs" = 20
 "spotyt/spotify/tracks.py::get_tracks_from_playlist" = 16

@@ -14,9 +14,9 @@ import multiprocessing
 # Setup path to .lib/
 sys.path.append(os.path.join(os.path.dirname(__file__), '.lib'))
 
-from metadata.download import run_yt_dlp, run_yt_dlp_with_context, ensure_output_dir, find_lyrics_video
-from metadata.tagger import tag_from_enriched
-from metadata.artwork import embed_art_from_enriched
+from spotyt.download.ytdlp import run_yt_dlp, run_yt_dlp_with_context, ensure_output_dir, find_lyrics_video
+from spotyt.audio.tagger import tag_from_enriched
+from spotyt.audio.artwork import embed_art_from_enriched
 
 # Import logging utilities
 from spotyt.log import create_logger

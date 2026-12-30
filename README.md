@@ -228,9 +228,9 @@ Key packages: `spotipy`, `ytmusicapi`, `yt-dlp`, `mutagen`, `requests`, `google-
 ### Library Structure
 - `spotyt/spotify/` - Spotify Web API integration
 - `spotyt/youtube/` - YouTube login and search
-- `spotyt/audio/` - Song filenames and checks of MP3s on disk
+- `spotyt/download/` - Downloads with yt-dlp
+- `spotyt/audio/` - Tags, artwork, song filenames and checks of MP3s on disk
 - `spotyt/log.py` - Logging
-- `.lib/metadata/` - Audio tagging, artwork, and download utilities
 - `.lib/utils/` - CLI parsing and path validation
 
 ### Enhanced JSON Structure

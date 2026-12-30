@@ -12,7 +12,7 @@ from tests.support.data import entry
 from tests.support.modules import IMPORT_PATHS, MODULES, ROOT, load
 
 # Which library folders each one may use
-ALLOWED = {"core": set(), "utils": set(), "spotify": {"core"}, "audio": {"core"}, "youtube": {"core"}, "metadata": {"core"}}
+ALLOWED = {"core": set(), "utils": set(), "spotify": {"core"}, "audio": {"core"}, "youtube": {"core"}, "download": {"core"}}
 
 # Outside libraries and the only places that may use them
 OWNERS = {
@@ -20,8 +20,8 @@ OWNERS = {
     "googleapiclient": {"youtube", "entry"},
     "google_auth_oauthlib": {"youtube"},
     "ytmusicapi": {"entry"},
-    "mutagen": {"metadata", "audio"},
-    "requests": {"metadata"},
+    "mutagen": {"audio"},
+    "requests": {"audio"},
     "streamlit": {"entry"},
 }
 
@@ -74,7 +74,7 @@ def test_every_dependency_is_declared():
 
 
 def test_only_the_downloader_runs_ytdlp():
-    assert [m.name for m in modules() if '"yt-dlp"' in m.text] == [".lib/metadata/download.py"]
+    assert [m.name for m in modules() if '"yt-dlp"' in m.text] == ["spotyt/download/ytdlp.py"]
 
 
 def test_no_shell_commands():
