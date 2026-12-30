@@ -11,6 +11,7 @@ from spotyt.errors import FileError, SpotifyError, SpotytError
 from spotyt.locks import locked
 from spotyt.log import get_logger
 from spotyt.models import Playlist, clean_name
+from spotyt.names import LIKED_SONGS, PlaylistNames, file_name
 from spotyt.spotify.auth import connect_spotify
 from spotyt.spotify.playlists import find_playlist, get_playlists
 from spotyt.spotify.tracks import get_liked_songs, get_playlist_tracks, liked_songs_path
@@ -37,6 +38,7 @@ class Pipeline:
         self.folder = Path(output_dir).expanduser().resolve()
         self.threads = threads
         self._known_playlists = None
+        self._names = PlaylistNames(self.folder)
 
     @cached_property
     def _spotify(self):
@@ -81,13 +83,19 @@ class Pipeline:
 
     def export(self, playlist):
         """Step 1: save the songs of a Spotify playlist. Returns a Playlist"""
-        result = Playlist(self.name_of(playlist), self.folder)
-        return self._save_export(result, get_playlist_tracks(self._spotify, self._id_of(playlist)))
+        name, playlist_id, text = self.name_of(playlist), self._id_of(playlist), str(playlist).strip()
+        name = self._names.free_name(name, playlist_id)  # the same words can mean another playlist by now
+        result = self._save_export(Playlist(name, self.folder), get_playlist_tracks(self._spotify, playlist_id))
+        self._names.remember(name, playlist_id, typed=None if self._by_number(text) else text)
+        return result
 
     def export_liked_songs(self, limit=None):
-        """Step 1 for the liked songs, newest first. limit: only the first ones"""
-        name = os.path.basename(liked_songs_path()[0])
-        return self._save_export(Playlist(name, self.folder), get_liked_songs(self._spotify, limit=limit))
+        """Step 1 for the liked songs, newest first. limit: only the first ones, in files of their own"""
+        name = os.path.basename(liked_songs_path()[0]) + (f"_first_{limit}" if limit else "")
+        result = self._save_export(Playlist(name, self.folder), get_liked_songs(self._spotify, limit=limit))
+        if not limit:
+            self._names.remember(name, LIKED_SONGS)
+        return result
 
     def search(self, playlist):
         """Step 2: find the YouTube video of each song. Starts with a new download state"""
@@ -148,12 +156,17 @@ class Pipeline:
         return self._load_enriched(self.name_of(playlist))
 
     def earlier_liked_songs(self):
-        """What run_liked_songs() would continue: the latest run. Returns None if there is none"""
-        files = list((self.folder / OUT_FOLDER).glob("liked_songs_*-enriched.json"))
+        """What run_liked_songs() would continue: the latest run without a limit. Returns None if there is none"""
+        files = [file for file in (self.folder / OUT_FOLDER).glob("liked_songs_*-enriched.json")
+                 if re.fullmatch(r"liked_songs_\d\d-\d\d-\d\d-enriched\.json", file.name)]
         if not files:
             return None
         latest = max(files, key=lambda file: file.stat().st_mtime)
-        return self._load_enriched(latest.name.removesuffix("-enriched.json"))
+        result = self._load_enriched(latest.name.removesuffix("-enriched.json"))
+        if result and self._names.owner(result.name) != LIKED_SONGS:
+            logger.warning(f"{result.name} was made by an earlier version. If its {len(result.songs)} songs are only a part "
+                           "of your liked songs (--limit), start again with --fresh")
+        return result
 
     def load_export(self, playlist):
         """Like load(), but without the videos, even if they were already searched"""
@@ -247,18 +260,33 @@ class Pipeline:
         text = str(playlist).strip()
         playlist_id = extract_playlist_id(text)
         if text and not playlist_id:
-            playlist_id = find_playlist(text, self._get_known_playlists())
+            playlist_id = find_playlist(text, self._get_known_playlists()) or self._names.owner(text)
         if not playlist_id:
             raise SpotifyError(f"Playlist not found: {text}")
         return playlist_id
 
     def name_of(self, playlist):
-        """The name its files have. Only needs Spotify for a number"""
+        """The name its files have. Needs Spotify for a number, or if the name could belong to another playlist"""
         text = str(playlist).strip()
         if text.startswith("http"):
             # The playlist ID, so the same URL always gets the same files
             address = re.split(r"[?#]", text)[0].removesuffix("/")
             return f"playlist_{clean_name(address.split('/')[-1])}"
         by_number = self._by_number(text)
-        name = clean_name((by_number["name"] or "") if by_number else text)
-        return name or f"playlist_{self._id_of(text)}"
+        if by_number:
+            return self._name_of_known(by_number)
+        name = file_name(text) or f"playlist_{self._id_of(text)}"
+        if self._names.typed(text) or name == text or not self._names.owner(name):
+            return self._names.typed(text) or name
+        return self._names.free_name(name, self._id_of(text))
+
+    def _name_of_known(self, playlist):
+        """For an entry of playlists()"""
+        name = file_name(playlist["name"] or "") or f"playlist_{playlist['id']}"
+        files = Playlist(name, self.folder)
+        if not self._names.owner(name) and (files.export_file.exists() or files.enriched_file.exists()):
+            same = [p for p in self._get_known_playlists() if file_name(p["name"] or "").lower() == name.lower()]
+            if len(same) > 1:
+                raise SpotytError(f"{name} was made by an earlier version, and {len(same)} of your playlists could be meant. "
+                                  f"Use the URL to start again ({playlist['url']}), or choose the file in the menu to continue")
+        return self._names.free_name(name, playlist["id"])

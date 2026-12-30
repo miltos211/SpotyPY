@@ -65,7 +65,7 @@ def pushed(monkeypatch):
 
 
 def files(folder):
-    return sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file())
+    return sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file() and p.name != ".playlists")
 
 
 def test_run(pipe, music, ytdlp_command, capsys):
@@ -98,18 +98,20 @@ def test_unusable_earlier_run(pipe, content):
     assert pipe.run("jazz")[1]["success"] == 2
 
 
-def test_liked_songs(pipe, spotify):
-    result, _ = pipe.run_liked_songs(limit=1)
+def test_liked_songs(pipe, spotify, caplog):
+    """A limit is for trying: it has its own files, and is never continued"""
+    sample, _ = pipe.run_liked_songs(limit=1)
+    assert len(sample.songs) == 1 and pipe.earlier_liked_songs() is None
+    result, _ = pipe.run_liked_songs()
     assert result.export_file == pipe.folder / "out" / result.name / f"{result.name}.json" and result.export_file.exists()
-    assert len(result.songs) == 1
+    assert len(result.songs) == 2 and sample.name == f"{result.name}_first_1"
+    pipe.run_liked_songs(limit=1)
+    assert len(pipe.run_liked_songs()[0].songs) == 2
 
     older = pipe.folder / "out/liked_songs_01-01-20-enriched.json"
     result.enriched_file.rename(older)
     assert pipe.run_liked_songs()[0].name == "liked_songs_01-01-20"
-    assert len(pipe.run_liked_songs(limit=2)[0].songs) == 2
-    os.utime(older)
-    os.utime(result.enriched_file, (1, 1))
-    assert pipe.run_liked_songs()[0].enriched_file == older
+    assert "earlier version" in caplog.text
     assert pipe.run_liked_songs(fresh=True)[0].name == result.name
 
 

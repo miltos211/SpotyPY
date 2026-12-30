@@ -40,8 +40,9 @@ def test_run_everything(menu, tmp_path):
 
 def test_run_liked_songs(menu, tmp_path):
     assert "Downloaded: 1," in menu("1", "L", "x", "0", "1", "", "")
+    assert "Downloaded: 2," in menu("1", "l", "", "", "")
     assert "Continuing" in menu("1", "l", "yes", "", "")
-    assert "Downloaded: 1, already there or skipped: 1" in menu("1", "l", "n", "", "", "")
+    assert "already there or skipped: 2" in menu("1", "l", "n", "", "", "")
 
 
 def test_youtube_playlist_after_a_run(menu, pushed):  # noqa: F811

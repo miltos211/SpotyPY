@@ -1,4 +1,5 @@
 """The user's playlists."""
+from spotyt.errors import SpotifyError
 from spotyt.log import get_logger
 from spotyt.spotify.api import read_items
 from spotyt.spotify.utils import extract_playlist_id
@@ -26,7 +27,10 @@ def _to_playlist(item):
     }
 
 def find_playlist(text, playlists):
-    """Find a playlist by index, URL, ID or part of its name. Returns its ID, or None"""
+    """
+    Find a playlist by index, URL, ID or name. A part of the name is enough if it fits only one.
+    Returns its ID, or None. Raises SpotifyError if several fit
+    """
     text = text.strip()
 
     if text.isdigit() and 1 <= int(text) <= len(playlists):
@@ -35,8 +39,15 @@ def find_playlist(text, playlists):
     playlist_id = extract_playlist_id(text)
     if playlist_id:
         return playlist_id
+    return _find_by_name(text, playlists)
 
-    for playlist in playlists:
-        if text.lower() in playlist["name"].lower():
-            return playlist["id"]
+def _find_by_name(text, playlists):
+    """Exactly this name, then in any case, then a part of it"""
+    for fits in (lambda name: name == text, lambda name: name.lower() == text.lower(), lambda name: text.lower() in name.lower()):
+        found = [(number, playlist) for number, playlist in enumerate(playlists, 1) if fits(playlist["name"] or "")]
+        if len(found) == 1:
+            return found[0][1]["id"]
+        if found:
+            choices = ", ".join(f"{number}. {playlist['name']}" for number, playlist in found)
+            raise SpotifyError(f"Several playlists fit '{text}'. Use the number or URL: {choices}")
     return None

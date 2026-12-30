@@ -68,12 +68,12 @@ def test_push_everything(run, pushed, monkeypatch):  # noqa: F811
 
 def test_liked_songs(run, tmp_path):
     code, shown = run("export", "--liked-songs", "--limit", "1")
-    name = next((tmp_path / "out").iterdir()).name
+    name = next((tmp_path / "out").glob("liked*")).stem
     assert code == 0 and f"Next: spotyt search {name}\n" in shown
     assert run("search", name)[0] == 0
     code, shown = run("run", "--liked-songs")
-    assert code == 0 and "Downloaded: 1," in shown
-    assert "Downloaded: 1, already there or skipped: 1" in run("run", "--liked-songs", "--fresh")[1]
+    assert code == 0 and "Downloaded: 2," in shown
+    assert "already there or skipped: 2" in run("run", "--liked-songs", "--fresh")[1]
 
 
 def test_status(run, tmp_path):
@@ -83,6 +83,8 @@ def test_status(run, tmp_path):
     run("run", "jazz")
     assert run("status", "jazz") == (0, "[INFO] Name: jazz\n[INFO] Earlier run: 2 songs\n")
     run("run", "--liked-songs", "--limit", "1")
+    assert "none" in run("status", "--liked-songs")[1]
+    run("run", "--liked-songs")
     assert "Name: liked_songs_" in run("status", "--liked-songs")[1]
 
 
