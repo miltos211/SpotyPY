@@ -23,7 +23,7 @@ SCOPE = (
     "user-library-read"
 )
 
-def get_authenticated_client():
+def connect_spotify():
     """
     Returns an authenticated Spotify client using Spotipy.
     Will prompt the user the first time via browser.

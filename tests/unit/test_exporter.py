@@ -21,7 +21,7 @@ def spotify(monkeypatch):
             return {"items": [dict(playlist(3), name="Rock Classics", id="a" * 22)], "next": None}
 
     sp = Library([spotify_item(1), spotify_item(2)])
-    monkeypatch.setattr(exporter, "get_authenticated_client", lambda: sp)
+    monkeypatch.setattr(exporter, "connect_spotify", lambda: sp)
     return sp
 
 
@@ -79,9 +79,9 @@ def test_liked_songs(monkeypatch, spotify, tmp_path):
 def test_spotify_failures(monkeypatch, spotify):
     monkeypatch.setattr(exporter, "get_liked_songs", lambda *a, **k: {"status": 500, "error": "x"})
     assert run(monkeypatch, "--liked-songs") is False
-    monkeypatch.setattr(exporter, "get_user_playlists", lambda sp: {"status": 500, "error": "x"})
+    monkeypatch.setattr(exporter, "get_playlists", lambda sp: {"status": 500, "error": "x"})
     assert run(monkeypatch, "-l") is False
-    monkeypatch.setattr(exporter, "get_authenticated_client", lambda: 1 / 0)
+    monkeypatch.setattr(exporter, "connect_spotify", lambda: 1 / 0)
     assert run(monkeypatch, "-l") is False
     exporter.run_interactive_mode()
 
@@ -97,13 +97,13 @@ def test_menu(spotify, tmp_path, answers, logs):
 def test_menu_survives_a_failed_export(monkeypatch, spotify, answers, step):
     failed = lambda *a, **k: {"status": 500, "error": "x"}
     monkeypatch.setattr(exporter, "get_liked_songs", failed)
-    monkeypatch.setattr(exporter, "get_tracks_from_playlist", failed)
+    monkeypatch.setattr(exporter, "get_playlist_tracks", failed)
     answers(*(["1", "2", "1", "x.json", "0"] if step == "playlist" else ["3", "", "0"]))
     exporter.run_interactive_mode()
 
 
 def test_menu_survives_a_failed_list(monkeypatch, spotify, answers):
-    monkeypatch.setattr(exporter, "get_user_playlists", lambda sp: {"status": 500, "error": "x"})
+    monkeypatch.setattr(exporter, "get_playlists", lambda sp: {"status": 500, "error": "x"})
     answers("1", "0")
     exporter.run_interactive_mode()
 

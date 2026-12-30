@@ -18,6 +18,7 @@ MODULES = {
     "push": "spotyt.cli.push",
     # Library
     "spotify_auth": "spotyt.spotify.auth",
+    "spotify_api": "spotyt.spotify.api",
     "spotify_playlists": "spotyt.spotify.playlists",
     "spotify_tracks": "spotyt.spotify.tracks",
     "spotify_utils": "spotyt.spotify.utils",

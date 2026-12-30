@@ -1,18 +1,16 @@
+"""The push command: arguments, menu and summary."""
 import sys
 import os
-import json
-from dotenv import load_dotenv
 
-from spotyt.youtube.auth import get_youtube_client
-from spotyt.youtube.playlists import create_playlist, add_video_to_playlist
+from spotyt.store import load_tracks
+from spotyt.youtube.auth import connect_youtube
+from spotyt.youtube.playlists import add_videos, create_playlist, get_video_ids
 
 # Import CLI utilities for standardized argument parsing
 from spotyt.cli.common import create_standard_parser, add_common_arguments, COMMON_EPILOGS
 
 # Initialize logger (will be configured in main())
 logger = None
-
-load_dotenv()
 
 def print_privacy_menu():
     print("\n=== Playlist Privacy Options ===")
@@ -65,117 +63,75 @@ Examples:
     
     return parser.parse_args()
 
+def print_push_summary(added, total, playlist_url):
+    print(f"\n=== Summary ===")
+    print(f" Success: {added} videos added")
+    if added < total:
+        print(f" Failed: {total - added} videos")
+    print(f" Playlist URL: {playlist_url}")
+    print(f" Total API queries: {1 + total}")  # 1 for create + N adds
+
 def run_cli_mode(args):
     """Run in CLI mode with provided arguments"""
-    # Validate input file
     if not os.path.isfile(args.input):
         logger.error(f"Input file not found: {args.input}")
         return False
 
-    # Load enriched data
-    try:
-        with open(args.input, "r", encoding="utf-8") as f:
-            data = json.load(f)
-    except Exception as e:
-        logger.error(f"Failed to load JSON: {e}")
+    entries = load_tracks(args.input)
+    if entries is None:
         return False
 
-    # Extract YouTube video IDs
-    video_ids = [
-        entry["youtube"]["id"]["videoId"]
-        for entry in data
-        if entry.get("youtube") and entry["youtube"].get("id") and entry["youtube"]["id"].get("videoId")
-    ]
-
+    video_ids = get_video_ids(entries)
     if not video_ids:
         logger.error("No valid video IDs found in the file.")
         return False
-
     logger.info(f"Found {len(video_ids)} videos to add to playlist")
 
-    # Auth
     try:
-        yt = get_youtube_client()
+        yt = connect_youtube()
     except Exception as e:
         logger.error(f"YouTube authentication failed: {e}")
         return False
 
-    # Create playlist
     try:
         playlist_id = create_playlist(yt, args.title, args.privacy)
-        playlist_url = f"https://www.youtube.com/playlist?list={playlist_id}"
-        logger.info(f"✓ Playlist created: {playlist_url}")
     except Exception as e:
         logger.error(f"Failed to create playlist: {e}")
         return False
+    playlist_url = f"https://www.youtube.com/playlist?list={playlist_id}"
+    logger.info(f"✓ Playlist created: {playlist_url}")
 
-    # Push videos
     logger.info(f"Adding {len(video_ids)} videos to playlist...")
-    push_count = 0
-    failed_count = 0
-    
-    for i, video_id in enumerate(video_ids, 1):
-        logger.info(f"[{i}/{len(video_ids)}] Adding: https://www.youtube.com/watch?v={video_id}")
-        # Returns None if YouTube rejected the video
-        if add_video_to_playlist(yt, playlist_id, video_id) is not None:
-            push_count += 1
-        else:
-            failed_count += 1
-
-    print(f"\n=== Summary ===")
-    print(f" Success: {push_count} videos added")
-    if failed_count > 0:
-        print(f" Failed: {failed_count} videos")
-    print(f" Playlist URL: {playlist_url}")
-    print(f" Total API queries: {1 + len(video_ids)}")  # 1 for create + N adds
-    
+    added = add_videos(yt, playlist_id, video_ids)
+    print_push_summary(added, len(video_ids), playlist_url)
     return True
 
 def run_interactive_mode():
     """Run in interactive menu mode"""
-    # Input file
     input_path = input("Enter path to enriched JSON file: ").strip()
     if not os.path.isfile(input_path):
         logger.error(" Input file not found.")
         return
 
-    # Title + privacy
     playlist_title = input("Enter playlist title: ").strip()
     privacy_status = prompt_privacy_status()
 
-    # Load enriched data
-    with open(input_path, "r", encoding="utf-8") as f:
-        data = json.load(f)
+    entries = load_tracks(input_path)
+    if entries is None:
+        return
 
-    # Extract YouTube video IDs
-    video_ids = [
-        entry["youtube"]["id"]["videoId"]
-        for entry in data
-        if entry.get("youtube") and entry["youtube"].get("id") and entry["youtube"]["id"].get("videoId")
-    ]
-
+    video_ids = get_video_ids(entries)
     if not video_ids:
         logger.error(" No valid video IDs found in the file.")
         return
 
-    # Auth
-    yt = get_youtube_client()
-
-    # Create playlist
+    yt = connect_youtube()
     playlist_id = create_playlist(yt, playlist_title, privacy_status)
     logger.info(f" Playlist created: https://www.youtube.com/playlist?list={playlist_id}")
 
-    # Push videos
     logger.info("Adding videos to playlist...")
-    logger.info(f"Adding videos to playlist...")
-    push_count = 0
-    for i, video_id in enumerate(video_ids, 1):
-        logger.debug(f"PUSH {i}/{len(video_ids)} Adding video: https://www.youtube.com/watch?v={video_id}")
-        logger.info(f"[{i}/{len(video_ids)}] Adding video: https://www.youtube.com/watch?v={video_id}")
-        if add_video_to_playlist(yt, playlist_id, video_id) is not None:
-            push_count += 1
-
-    logger.info(f" Done! {push_count} of {len(video_ids)} videos added.")
+    added = add_videos(yt, playlist_id, video_ids)
+    logger.info(f" Done! {added} of {len(video_ids)} videos added.")
     logger.debug(f"Total YouTube API queries: {1 + len(video_ids)}")  # 1 for create + N adds
 
 def main():
@@ -203,7 +159,6 @@ def main():
             # Interactive mode (if missing required args for CLI)
             if args.input or args.title:
                 logger.error("For CLI mode, both --input and --title are required")
-                logger.error("ERROR: For CLI mode, both --input and --title are required")
                 logger.info("Run without arguments for interactive mode")
                 sys.exit(1)
             

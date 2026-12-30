@@ -12,14 +12,7 @@
 "spotyt/audio/tagger.py::tag_from_enriched" = 104
 "spotyt/audio/tagger.py::tag_mp3" = 220
 "spotyt/cli/download.py::run_cli_mode" = 72
-"spotyt/cli/export.py::run_cli_mode" = 104
-"spotyt/cli/export.py::run_interactive_mode" = 95
-"spotyt/cli/push.py::run_cli_mode" = 65
 "spotyt/download/ytdlp.py::run_yt_dlp" = 157
-"spotyt/spotify/playlists.py::get_user_playlists" = 62
-"spotyt/spotify/tracks.py::get_liked_songs" = 94
-"spotyt/spotify/tracks.py::get_tracks_from_playlist" = 83
-"spotyt/youtube/auth.py::get_youtube_client" = 80
 "tools/json_sync.py::sync_json_with_mp3s" = 102
 
 [complexity]
@@ -30,16 +23,9 @@
 "spotyt/audio/tagger.py::tag_from_enriched" = 26
 "spotyt/audio/tagger.py::tag_mp3" = 51
 "spotyt/cli/download.py::main" = 11
-"spotyt/cli/export.py::main" = 12
-"spotyt/cli/export.py::run_cli_mode" = 18
-"spotyt/cli/export.py::run_interactive_mode" = 16
-"spotyt/cli/push.py::run_cli_mode" = 13
 "spotyt/cli/search.py::run_interactive_mode" = 11
 "spotyt/download/ytdlp.py::run_yt_dlp" = 20
 "spotyt/download/ytdlp.py::search_youtube_for_lyrics" = 15
-"spotyt/spotify/tracks.py::get_liked_songs" = 20
-"spotyt/spotify/tracks.py::get_tracks_from_playlist" = 16
-"spotyt/youtube/auth.py::get_youtube_client" = 15
 "tools/json_sync.py::sync_json_with_mp3s" = 12
 
 [library_prints]

@@ -40,13 +40,13 @@ def test_whole_pipeline(tmp_path, monkeypatch, logs, web, ytdlp_command):
     """Spotify -> JSON -> matches -> MP3s -> YouTube playlist, only the outside world is fake"""
     web.cover()
     monkeypatch.setattr(load("music").time, "sleep", lambda s: None)
-    monkeypatch.setattr(load("exporter"), "get_authenticated_client",
+    monkeypatch.setattr(load("exporter"), "connect_spotify",
                         lambda: FakeSpotify([spotify_item(n, name=name) for n, name in enumerate(["Hello", "Hello", "Ζορμπάς/2"], 1)]))
-    monkeypatch.setattr(load("exporter"), "get_user_playlists", lambda sp: {"status": 200, "count": 0, "playlists": []})
+    monkeypatch.setattr(load("exporter"), "get_playlists", lambda sp: {"status": 200, "count": 0, "playlists": []})
     monkeypatch.setattr(load("search"), "connect",
                         lambda: FakeMusic(songs=lambda query: [hit(f"vid{query.split()[1]}")]))
     youtube = FakeYouTube()
-    monkeypatch.setattr(load("push"), "get_youtube_client", lambda: youtube)
+    monkeypatch.setattr(load("push"), "connect_youtube", lambda: youtube)
 
     def run(step, *argv):
         monkeypatch.setattr("sys.argv", [step, *argv])

@@ -1,16 +1,12 @@
+"""The export command: arguments and menu."""
 import sys
 
-# Import from namespaced spotify modules
-from spotyt.spotify.auth import get_authenticated_client
-from spotyt.spotify.playlists import get_user_playlists, find_playlist
-from spotyt.spotify.tracks import get_tracks_from_playlist, get_liked_songs, generate_liked_songs_path
-from spotyt.spotify.utils import extract_playlist_id
-
-# Import path utilities
-from spotyt.cli.paths import validate_output_file
-
-# Import CLI utilities
 from spotyt.cli.common import create_standard_parser, COMMON_EPILOGS
+from spotyt.cli.paths import validate_output_file
+from spotyt.spotify.auth import connect_spotify
+from spotyt.spotify.playlists import find_playlist, get_playlists
+from spotyt.spotify.tracks import get_liked_songs, get_playlist_tracks, liked_songs_path
+from spotyt.spotify.utils import extract_playlist_id
 
 # Initialize logger
 logger = None
@@ -59,199 +55,164 @@ def parse_arguments():
     
     return parser.parse_args()
 
+def try_to_connect():
+    """Returns None if the login fails"""
+    try:
+        return connect_spotify()
+    except Exception as e:
+        logger.error(f"Failed to authenticate with Spotify: {e}")
+        return None
+
+def fetch_playlists(sp):
+    """Returns None if Spotify can't be read"""
+    logger.debug("Fetching user playlists")
+    result = get_playlists(sp)
+    if result["status"] != 200:
+        logger.error(f"Failed to fetch playlists: {result['error']}")
+        return None
+    logger.debug(f"Found {result['count']} playlists")
+    return result["playlists"]
+
+def show_playlists(playlists):
+    logger.info(f"You have {len(playlists)} playlists:\n")
+    for i, pl in enumerate(playlists, 1):
+        logger.info(f"{i}. {pl['name']} ({pl['tracks']} tracks)")  # start.sh reads this line
+
+def check_output_path(path):
+    """Returns None if the file can't be written"""
+    is_valid, output_path, error = validate_output_file(path)
+    if not is_valid:
+        logger.error(f"Invalid output path: {error}")
+        return None
+    logger.debug(f"Validated output path: {output_path}")
+    return output_path
+
+def get_liked_songs_path():
+    _, json_path = liked_songs_path()
+    logger.info(f"Using auto-generated path: {json_path}")
+    return json_path
+
+def export_playlist(sp, playlist_id, output_path):
+    result = get_playlist_tracks(sp, playlist_id, export_path=str(output_path))
+    if result["status"] != 200:
+        logger.error(f"Failed to export: {result['error']}")
+        return False
+    logger.success(f"Exported {len(result['tracks'])} tracks to {output_path}")
+    return True
+
+def export_liked_songs(sp, output_path, test_limit):
+    result = get_liked_songs(sp, export_path=str(output_path), test_limit=test_limit)
+    if result["status"] != 200:
+        logger.error(f"Failed to export liked songs: {result['error']}")
+        return False
+    limited = " (test limited)" if test_limit else ""
+    logger.success(f"Exported {len(result['tracks'])} liked songs{limited} to {output_path}")
+    return True
+
+def get_playlist_id(args, playlists):
+    """The playlist chosen in the arguments. Returns None if there is none"""
+    if args.playlist_id:
+        logger.debug(f"Using provided playlist ID: {args.playlist_id}")
+        return args.playlist_id
+
+    if args.playlist_url:
+        playlist_id = extract_playlist_id(args.playlist_url)
+        problem = "Could not extract playlist ID from URL"
+    elif args.playlist:
+        playlist_id = find_playlist(args.playlist, playlists)
+        problem = f"Playlist not found: {args.playlist}"
+    else:
+        playlist_id = None
+        problem = "Must specify playlist (-p, --playlist-url, or --playlist-id)"
+
+    if not playlist_id:
+        logger.error(problem)
+        return None
+    logger.debug(f"Found playlist ID: {playlist_id}")
+    return playlist_id
+
 def run_cli_mode(args):
     """Run in CLI mode with provided arguments"""
     logger.info("Starting CLI mode")
-    
-    try:
-        sp = get_authenticated_client()
-    except Exception as e:
-        logger.error(f"Failed to authenticate with Spotify: {e}")
+    sp = try_to_connect()
+    if not sp:
         return False
-    
-    # Get playlists for reference
-    logger.debug("Fetching user playlists")
-    result = get_user_playlists(sp)
-    if result["status"] != 200:
-        logger.error(f"Failed to fetch playlists: {result['error']}")
+    playlists = fetch_playlists(sp)
+    if playlists is None:
         return False
-    
-    playlists = result["playlists"]
-    logger.debug(f"Found {result['count']} playlists")
-    
-    # List mode
+
     if args.list:
-        logger.info(f"Listing {result['count']} playlists")
-        logger.info(f"You have {result['count']} playlists:\n")
-        for i, pl in enumerate(playlists, 1):
-            logger.info(f"{i}. {pl['name']} ({pl['tracks']} tracks)")
+        logger.info(f"Listing {len(playlists)} playlists")
+        show_playlists(playlists)
         return True
-    
-    # Liked songs mode
+
     if args.liked_songs:
         logger.info("Exporting liked songs")
-        
-        # Generate date-based path if no output specified
-        if not args.output:
-            folder_path, json_path = generate_liked_songs_path()
-            logger.info(f"Using auto-generated path: {json_path}")
-        else:
-            # Validate provided output path
-            is_valid, json_path, error = validate_output_file(args.output)
-            if not is_valid:
-                logger.error(f"Invalid output path: {error}")
-                return False
-            
-        logger.debug(f"Validated output path: {json_path}")
-        
-        # Export liked songs with optional test limit
-        result = get_liked_songs(sp, export_path=str(json_path), test_limit=args.test_limit)
-        
-        if result["status"] == 200:
-            track_count = len(result['tracks'])
-            if args.test_limit:
-                logger.success(f"Exported {track_count} liked songs (test limited) to {json_path}")
-            else:
-                logger.success(f"Exported {track_count} liked songs to {json_path}")
-            return True
-        else:
-            logger.error(f"Failed to export liked songs: {result['error']}")
-            return False
-    
-    # Export mode - need both playlist and output
+        output_path = check_output_path(args.output) if args.output else get_liked_songs_path()
+        return bool(output_path) and export_liked_songs(sp, output_path, args.test_limit)
+
     if not args.output:
         logger.error("Output file (-o/--output) is required for export")
         return False
-    
-    # Validate output path
-    is_valid, output_path, error = validate_output_file(args.output)
-    if not is_valid:
-        logger.error(f"Invalid output path: {error}")
+    output_path = check_output_path(args.output)
+    if not output_path:
         return False
-    
-    logger.debug(f"Validated output path: {output_path}")
-    
-    # Determine playlist ID
-    playlist_id = None
-    
-    if args.playlist_id:
-        playlist_id = args.playlist_id
-        logger.debug(f"Using provided playlist ID: {playlist_id}")
-    elif args.playlist_url:
-        playlist_id = extract_playlist_id(args.playlist_url)
-        if not playlist_id:
-            logger.error("Could not extract playlist ID from URL")
-            return False
-        logger.debug(f"Extracted playlist ID from URL: {playlist_id}")
-    elif args.playlist:
-        playlist_id = find_playlist(args.playlist, playlists)
-        if not playlist_id:
-            logger.error(f"Playlist not found: {args.playlist}")
-            return False
-        logger.debug(f"Found playlist ID by search: {playlist_id}")
-    else:
-        logger.error("Must specify playlist (-p, --playlist-url, or --playlist-id)")
+    playlist_id = get_playlist_id(args, playlists)
+    if not playlist_id:
         return False
-    
-    # Export the playlist
+
     logger.info(f"Exporting playlist to {output_path}")
-    result = get_tracks_from_playlist(sp, playlist_id, export_path=str(output_path))
-    
-    if result["status"] == 200:
-        logger.success(f"Exported {len(result['tracks'])} tracks to {output_path}")
-        return True
-    else:
-        logger.error(f"Failed to export: {result['error']}")
-        return False
+    return export_playlist(sp, playlist_id, output_path)
+
+def ask_for_playlist(sp, playlists):
+    """Menu option 2"""
+    if playlists is None:
+        logger.warning(" Please run option 1 first to fetch your playlists.")
+        return
+
+    selection = input("Enter playlist name, URL, ID, or index: ").strip()
+    logger.debug(f"User selected playlist: {selection}")
+    playlist_id = find_playlist(selection, playlists)
+    if not playlist_id:
+        logger.warning(f"Playlist not found: {selection}")
+        return
+
+    output_path = check_output_path(input("Enter path to export JSON file (e.g. `out/playlist.json`): ").strip())
+    if output_path:
+        logger.info(f"Exporting playlist {playlist_id} to {output_path}")
+        export_playlist(sp, playlist_id, output_path)
+
+def ask_for_liked_songs(sp):
+    """Menu option 3"""
+    logger.info("User chose to export liked songs")
+    limit = input("Enter test limit (number of songs) or press Enter for all: ").strip()
+    test_limit = int(limit) if limit.isdigit() else None
+    if test_limit is not None:
+        logger.debug(f"User set test limit: {test_limit}")
+    export_liked_songs(sp, get_liked_songs_path(), test_limit)
 
 def run_interactive_mode():
     """Run in interactive menu mode"""
     logger.info("Starting interactive mode")
-    
-    try:
-        sp = get_authenticated_client()
-    except Exception as e:
-        logger.error(f"Failed to authenticate with Spotify: {e}")
-        logger.error("ERROR: Failed to authenticate with Spotify")
+    sp = try_to_connect()
+    if not sp:
         return
 
+    playlists = None
     while True:
         print_menu()
         choice = input("Choose an option: ").strip()
         logger.debug(f"User selected option: {choice}")
 
         if choice == "1":
-            logger.debug("Fetching user playlists")
-            result = get_user_playlists(sp)
-            if result["status"] == 200:
-                logger.info(f"Retrieved {result['count']} playlists")
-                logger.info(f"\n You have {result['count']} playlists:\n")
-                for i, pl in enumerate(result["playlists"], 1):
-                    logger.info(f"{i}. {pl['name']} ({pl['tracks']} tracks)")
-                playlists = result["playlists"]
-            else:
-                logger.error(f"Failed to fetch playlists: {result['error']}")
-
+            fetched = fetch_playlists(sp)
+            if fetched is not None:
+                playlists = fetched
+                show_playlists(playlists)
         elif choice == "2":
-            if 'playlists' not in locals():
-                logger.warning(" Please run option 1 first to fetch your playlists.")
-                continue
-
-            selection = input("Enter playlist name, URL, ID, or index: ").strip()
-            logger.debug(f"User selected playlist: {selection}")
-            playlist_id = find_playlist(selection, playlists)
-
-            if not playlist_id:
-                logger.warning(f"Playlist not found: {selection}")
-                continue
-
-            output_file = input("Enter path to export JSON file (e.g. `out/playlist.json`): ").strip()
-            
-            # Validate output path
-            is_valid, output_path, error = validate_output_file(output_file)
-            if not is_valid:
-                logger.error(f"Invalid output path: {error}")
-                logger.error(f" Error: {error}")
-                continue
-            
-            logger.info(f"Exporting playlist {playlist_id} to {output_path}")
-            result = get_tracks_from_playlist(sp, playlist_id, export_path=str(output_path))
-
-            if result["status"] == 200:
-                logger.success(f"Exported {len(result['tracks'])} tracks to {output_path}")
-                logger.info(f" Exported {len(result['tracks'])} tracks to {output_path}")
-            else:
-                logger.error(f"Failed to export: {result['error']}")
-
+            ask_for_playlist(sp, playlists)
         elif choice == "3":
-            logger.info("User chose to export liked songs")
-            
-            # Ask if user wants test limit
-            test_limit_input = input("Enter test limit (number of songs) or press Enter for all: ").strip()
-            test_limit = None
-            if test_limit_input.isdigit():
-                test_limit = int(test_limit_input)
-                logger.debug(f"User set test limit: {test_limit}")
-            
-            # Generate date-based path
-            folder_path, json_path = generate_liked_songs_path()
-            logger.info(f"Using auto-generated path: {json_path}")
-            logger.info(f" Exporting to: {json_path}")
-            
-            # Export liked songs
-            result = get_liked_songs(sp, export_path=str(json_path), test_limit=test_limit)
-            
-            if result["status"] == 200:
-                track_count = len(result['tracks'])
-                if test_limit:
-                    logger.success(f"Exported {track_count} liked songs (test limited) to {json_path}")
-                    logger.info(f" Exported {track_count} liked songs (test limited) to {json_path}")
-                else:
-                    logger.success(f"Exported {track_count} liked songs to {json_path}")
-                    logger.info(f" Exported {track_count} liked songs to {json_path}")
-            else:
-                logger.error(f"Failed to export liked songs: {result['error']}")
-
+            ask_for_liked_songs(sp)
         elif choice == "0":
             logger.info("User chose to exit")
             print(" Goodbye!")
@@ -275,7 +236,7 @@ def main():
     
     try:
         # Check if any CLI arguments were provided
-        if args.list or args.playlist or args.playlist_url or args.playlist_id or args.output or args.liked_songs:
+        if any([args.list, args.playlist, args.playlist_url, args.playlist_id, args.output, args.liked_songs]):
             # CLI mode
             logger.info("Running in CLI mode")
             success = run_cli_mode(args)

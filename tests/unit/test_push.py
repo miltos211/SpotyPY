@@ -54,7 +54,7 @@ def enriched(tmp_path):
 @pytest.fixture
 def youtube(monkeypatch):
     yt = FakeYouTube()
-    monkeypatch.setattr(push, "get_youtube_client", lambda: yt)
+    monkeypatch.setattr(push, "connect_youtube", lambda: yt)
     return yt
 
 
@@ -117,7 +117,7 @@ def test_bad_input(monkeypatch, tmp_path, youtube, content):
 
 
 def test_login_failure(monkeypatch, enriched):
-    monkeypatch.setattr(push, "get_youtube_client", lambda: 1 / 0)
+    monkeypatch.setattr(push, "connect_youtube", lambda: 1 / 0)
     assert run(monkeypatch, "-i", enriched, "-t", "Mine") is False
 
 

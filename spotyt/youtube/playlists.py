@@ -46,13 +46,13 @@ def create_playlist(youtube, title, privacy):
         elif e.resp.status == 429:
             logger.warning("YouTube API rate limited - too many requests per second")
         
-        raise Exception(f"YouTube playlist creation failed: HTTP {e.resp.status}")
+        raise Exception(f"YouTube playlist creation failed: HTTP {e.resp.status}") from e
         
     except Exception as e:
         logger.error(f"Unexpected error creating YouTube playlist: {type(e).__name__}: {e}")
         raise
 
-def add_video_to_playlist(youtube, playlist_id, video_id):
+def add_video(youtube, playlist_id, video_id):
     logger.debug(f"YouTube API call: playlistItems().insert(playlist={playlist_id}, video={video_id})")
     try:
         request = youtube.playlistItems().insert(
@@ -99,3 +99,20 @@ def add_video_to_playlist(youtube, playlist_id, video_id):
         logger.error(f"Unexpected error adding video {video_id}: {type(e).__name__}: {e}")
         # Don't raise exception - let playlist creation continue
         return None
+
+def get_video_ids(entries):
+    """The videos found for the songs, in order. Songs without a video are left out"""
+    return [
+        entry["youtube"]["id"]["videoId"]
+        for entry in entries
+        if entry.get("youtube") and entry["youtube"].get("id") and entry["youtube"]["id"].get("videoId")
+    ]
+
+def add_videos(youtube, playlist_id, video_ids):
+    """Add all videos, in order. Returns how many YouTube accepted"""
+    added = 0
+    for i, video_id in enumerate(video_ids, 1):
+        logger.info(f"[{i}/{len(video_ids)}] Adding: https://www.youtube.com/watch?v={video_id}")
+        if add_video(youtube, playlist_id, video_id) is not None:
+            added += 1
+    return added

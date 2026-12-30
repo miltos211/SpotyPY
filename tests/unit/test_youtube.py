@@ -43,9 +43,9 @@ def test_token_is_kept_in_the_project_folder():
 
 
 def test_first_login_saves_the_token(google):
-    assert auth.get_youtube_client()[:2] == ("youtube", "v3")
+    assert auth.connect_youtube()[:2] == ("youtube", "v3")
     assert len(google.logins) == 1 and google.token.exists()
-    auth.get_youtube_client()
+    auth.connect_youtube()
     assert len(google.logins) == 1, "second run must reuse the token"
 
 
@@ -56,38 +56,38 @@ def test_first_login_saves_the_token(google):
 ], ids=["valid", "refreshed", "revoked"])
 def test_saved_token(google, creds, logins):
     google.token.write_bytes(pickle.dumps(creds))
-    assert auth.get_youtube_client()[2].valid
+    assert auth.connect_youtube()[2].valid
     assert len(google.logins) == logins
 
 
 def test_unrefreshable_token(google):
     google.token.write_bytes(pickle.dumps(Credentials(valid=False)))
-    assert auth.get_youtube_client()[2].valid
+    assert auth.connect_youtube()[2].valid
     assert len(google.logins) == 1
 
 
 def test_corrupt_token_means_new_login(google):
     google.token.write_bytes(b"garbage")
-    auth.get_youtube_client()
+    auth.connect_youtube()
     assert len(google.logins) == 1
 
 
 def test_missing_settings_are_named(google, monkeypatch):
     monkeypatch.delenv("YT_CLIENT_SECRET")
     with pytest.raises(ValueError, match="YT_CLIENT_SECRET"):
-        auth.get_youtube_client()
+        auth.connect_youtube()
 
 
 def test_login_and_client_failures_are_raised(google, monkeypatch):
     monkeypatch.setattr(auth, "build", lambda *a, **k: 1 / 0)
     with pytest.raises(ZeroDivisionError):
-        auth.get_youtube_client()
+        auth.connect_youtube()
     google.token.unlink()
     monkeypatch.setattr(auth.InstalledAppFlow, "run_local_server", lambda self, port: 1 / 0)
     with pytest.raises(ZeroDivisionError):
-        auth.get_youtube_client()
+        auth.connect_youtube()
 
 
 def test_unsaved_token_is_not_fatal(google, monkeypatch):
     monkeypatch.setattr(auth.pickle, "dump", lambda *a: 1 / 0)
-    assert auth.get_youtube_client()
+    assert auth.connect_youtube()

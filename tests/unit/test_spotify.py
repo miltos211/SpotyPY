@@ -55,9 +55,9 @@ def test_playlist_id(text, expected):
 
 
 GETTERS = {
-    "playlist": (lambda sp, **kw: tracks.get_tracks_from_playlist(sp, ID, **kw), 100, spotify_item),
+    "playlist": (lambda sp, **kw: tracks.get_playlist_tracks(sp, ID, **kw), 100, spotify_item),
     "liked": (lambda sp, **kw: tracks.get_liked_songs(sp, **kw), 50, spotify_item),
-    "playlists": (lambda sp, **kw: playlists.get_user_playlists(sp, **kw), 50, playlist),
+    "playlists": (lambda sp, **kw: playlists.get_playlists(sp, **kw), 50, playlist),
 }
 
 
@@ -125,16 +125,16 @@ def test_removed_songs_are_dropped(source):
 
 
 def test_unicode_is_readable_in_the_file(tmp_path):
-    tracks.get_tracks_from_playlist(FakeSpotify([spotify_item(1, name="Ζορμπάς")]), ID, export_path=str(tmp_path / "x.json"))
+    tracks.get_playlist_tracks(FakeSpotify([spotify_item(1, name="Ζορμπάς")]), ID, export_path=str(tmp_path / "x.json"))
     assert "Ζορμπάς" in (tmp_path / "x.json").read_text(encoding="utf-8")
 
 
 def test_invalid_playlist():
-    assert tracks.get_tracks_from_playlist(FakeSpotify(), "nope") == {"status": 400, "error": "Invalid playlist input"}
+    assert tracks.get_playlist_tracks(FakeSpotify(), "nope") == {"status": 400, "error": "Invalid playlist input"}
 
 
 def test_playlist_format():
-    assert playlists.get_user_playlists(FakeSpotify([playlist(2)])) == {"status": 200, "count": 1, "playlists": [{
+    assert playlists.get_playlists(FakeSpotify([playlist(2)])) == {"status": 200, "count": 1, "playlists": [{
         "name": "List 2", "id": "id2", "tracks": 2, "public": True, "url": "url2", "owner": "Me", "snapshot_id": "s"}]}
 
 
@@ -146,7 +146,7 @@ def test_liked_songs_test_limit(limit, pages):
 
 
 def test_liked_songs_path():
-    folder, path = tracks.generate_liked_songs_path("base")
+    folder, path = tracks.liked_songs_path("base")
     assert re.fullmatch(r"base/liked_songs_(\d\d-\d\d-\d\d)/liked_songs_\1\.json", path) and path.startswith(folder)
 
 
@@ -155,10 +155,10 @@ class TestAuth:
         seen = {}
         monkeypatch.setattr(auth, "SpotifyOAuth", lambda scope: seen.update(scope=scope) or "manager")
         monkeypatch.setattr(auth.spotipy, "Spotify", lambda auth_manager: ("client", auth_manager))
-        assert auth.get_authenticated_client() == ("client", "manager")
+        assert auth.connect_spotify() == ("client", "manager")
         assert {"playlist-read-private", "user-library-read"} <= set(seen["scope"].split())
 
     def test_client_failure_is_raised(self, monkeypatch):
         monkeypatch.setattr(auth, "SpotifyOAuth", lambda scope: 1 / 0)
         with pytest.raises(ZeroDivisionError):
-            auth.get_authenticated_client()
+            auth.connect_spotify()
