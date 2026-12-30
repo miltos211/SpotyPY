@@ -5,9 +5,9 @@ import time
 
 from spotyt.cli.common import add_common_arguments, validate_thread_count, create_standard_parser, COMMON_EPILOGS
 from spotyt.cli.paths import validate_input_file, validate_directory
-from spotyt.download.pool import process_songs_sequential, process_songs_threaded
+from spotyt.download.pool import download_sequential, download_threaded
 from spotyt.download.ytdlp import ensure_output_dir
-from spotyt.store import load_enriched_json
+from spotyt.store import load_tracks
 
 # Initialize logger
 logger = None
@@ -98,7 +98,7 @@ def run_cli_mode(args):
     logger.debug(f"Validated directories - Output: {output_dir}, Artwork: {artwork_dir}")
     
     # Load data
-    entries = load_enriched_json(str(input_path))
+    entries = load_tracks(str(input_path))
     if not entries:
         logger.error("No entries loaded from JSON file")
         return False
@@ -117,11 +117,11 @@ def run_cli_mode(args):
     
     if thread_count == 0:
         logger.info("Using sequential processing")
-        results = process_songs_sequential(entries, str(output_dir), json_path=str(input_path))
+        results = download_sequential(entries, str(output_dir), json_path=str(input_path))
     else:
         logger.info(f"Using threaded processing with {thread_count} workers")
         logger.info(f"JSON state tracking enabled: {str(input_path)}")
-        results = process_songs_threaded(entries, str(output_dir), thread_count, json_path=str(input_path))
+        results = download_threaded(entries, str(output_dir), thread_count, json_path=str(input_path))
     
     end_time = time.time()
     duration = end_time - start_time
@@ -165,7 +165,7 @@ def run_interactive_mode():
             ensure_output_dir(artwork_tmp)
             logger.debug("Directories created/verified")
 
-            entries = load_enriched_json(json_path)
+            entries = load_tracks(json_path)
             if not entries:
                 logger.warning("No entries loaded, returning to menu")
                 continue
@@ -176,9 +176,9 @@ def run_interactive_mode():
                 thread_count = prompt_thread_count()
                 logger.debug(f"Using {thread_count} threads")
                 logger.info(f"JSON state tracking enabled: {json_path}")
-                results = process_songs_threaded(entries, output_dir, thread_count, json_path=json_path)
+                results = download_threaded(entries, output_dir, thread_count, json_path=json_path)
             else:  # Sequential
-                results = process_songs_sequential(entries, output_dir, json_path=json_path)
+                results = download_sequential(entries, output_dir, json_path=json_path)
 
             end_time = time.time()
             duration = end_time - start_time

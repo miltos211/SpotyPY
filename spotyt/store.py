@@ -11,7 +11,7 @@ logger = get_logger("store")
 # Guards download_state while the JSON is being saved
 state_lock = threading.RLock()
 
-def load_enriched_json(path):
+def load_tracks(path):
     logger.debug(f"Loading JSON from: {path}")
     try:
         with open(path, "r", encoding="utf-8") as f:
@@ -22,7 +22,7 @@ def load_enriched_json(path):
         logger.error(f"Failed to load JSON: {e}")
         return None
 
-def save_enriched_json(data, path):
+def save_tracks(data, path):
     """Save download state. Writes a temp file first, so an interruption can't corrupt the JSON"""
     logger.debug(f"Saving JSON to: {path}")
     temp_path = f"{path}.tmp"
@@ -38,7 +38,7 @@ def save_enriched_json(data, path):
         logger.error(f"Failed to save JSON: {e}")
         return False
 
-def initialize_download_state(entry):
+def get_download_state(entry):
     """Initialize download_state if it doesn't exist"""
     if 'download_state' not in entry:
         entry['download_state'] = {
@@ -69,7 +69,7 @@ def update_download_state(entry, status, error=None, file_path=None, delay_appli
         return _update_download_state(entry, status, error, file_path, delay_applied)
 
 def _update_download_state(entry, status, error, file_path, delay_applied):
-    download_state = initialize_download_state(entry)
+    download_state = get_download_state(entry)
     
     if status != 'skipped':  # skipping a song is not an attempt
         download_state['attempt_count'] += 1
@@ -101,7 +101,7 @@ def _update_download_state(entry, status, error, file_path, delay_applied):
 def mark_existing_file(entry, file_path):
     """Record a file that is already on disk, without counting a download attempt"""
     with state_lock:
-        download_state = initialize_download_state(entry)
+        download_state = get_download_state(entry)
         download_state['status'] = 'completed'
         download_state['file_path'] = file_path
         download_state['file_size'] = os.path.getsize(file_path)

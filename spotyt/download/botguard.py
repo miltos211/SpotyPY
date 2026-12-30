@@ -5,7 +5,7 @@ from spotyt.log import get_logger
 
 logger = get_logger("download")
 
-def detect_youtube_bot_blocking(stderr_output):
+def is_bot_blocked(stderr_output):
     """
     Detect YouTube's 'Sign in to confirm you're not a bot' error
     
@@ -24,7 +24,7 @@ def detect_youtube_bot_blocking(stderr_output):
     stderr_lower = stderr_output.lower()
     return any(pattern in stderr_lower for pattern in blocking_patterns)
 
-def calculate_smart_bot_delay(thread_count=1, recent_failure_count=0, recent_attempt_count=0, song_failures=0, song_attempts=0):
+def bot_delay(thread_count=1, recent_failure_count=0, recent_attempt_count=0, song_failures=0, song_attempts=0):
     """
     Calculate optimal delay for bot detection recovery
     

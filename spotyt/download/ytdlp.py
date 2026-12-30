@@ -5,7 +5,7 @@ import re
 import time
 from urllib.parse import quote
 
-from spotyt.download.botguard import calculate_smart_bot_delay, detect_youtube_bot_blocking
+from spotyt.download.botguard import bot_delay, is_bot_blocked
 from spotyt.log import get_logger
 
 # Initialize logger for this module
@@ -18,7 +18,7 @@ def ensure_output_dir(path):
         logger.info(f"Created directory: {path}")
     return path
 
-def run_yt_dlp_with_context(video_url, output_dir, audio_format="mp3", audio_quality="0", custom_filename=None, 
+def run_yt_dlp(video_url, output_dir, audio_format="mp3", audio_quality="0", custom_filename=None, 
                            thread_count=1, batch_failure_count=0, batch_attempt_count=0, 
                            song_failure_count=0, song_attempt_count=0):
     """Download audio from YouTube using yt-dlp
@@ -114,11 +114,11 @@ def run_yt_dlp_with_context(video_url, output_dir, audio_format="mp3", audio_qua
             logger.error(f"yt-dlp command: {' '.join(cmd)}")
             
             # Check if it's a bot detection blocking error
-            if detect_youtube_bot_blocking(result.stderr):
+            if is_bot_blocked(result.stderr):
                 logger.warning("YouTube bot detection triggered - applying smart delay")
                 
                 # Calculate context-aware delay with real batch and song context
-                delay = calculate_smart_bot_delay(
+                delay = bot_delay(
                     thread_count=thread_count,
                     recent_failure_count=batch_failure_count,
                     recent_attempt_count=batch_attempt_count,
@@ -175,24 +175,6 @@ def run_yt_dlp_with_context(video_url, output_dir, audio_format="mp3", audio_qua
             "status": 500,
             "error": f"Unexpected error: {str(e)}"
         }
-
-def run_yt_dlp(video_url, output_dir, audio_format="mp3", audio_quality="0", custom_filename=None):
-    """
-    Compatibility wrapper for run_yt_dlp_with_context
-    Uses default context values for backwards compatibility
-    """
-    return run_yt_dlp_with_context(
-        video_url=video_url,
-        output_dir=output_dir, 
-        audio_format=audio_format,
-        audio_quality=audio_quality,
-        custom_filename=custom_filename,
-        thread_count=1,
-        batch_failure_count=0,
-        batch_attempt_count=0,
-        song_failure_count=0,
-        song_attempt_count=0
-    )
 
 def find_lyrics_video(song_name, artist_name, expected_duration=None):
     """

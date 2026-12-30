@@ -136,7 +136,7 @@ class TestSpeed:
 
     def test_saving(self, library_of_10000, logs, tmp_path):
         """Runs after every download"""
-        assert self.timed(lambda: load("store").save_enriched_json(library_of_10000, str(tmp_path / "x.json"))) < 3
+        assert self.timed(lambda: load("store").save_tracks(library_of_10000, str(tmp_path / "x.json"))) < 3
 
     def test_startup(self, tmp_path):
         assert self.timed(lambda: subprocess.run([sys.executable, SCRIPTS["fetch"], "--help"], capture_output=True, check=True)) < 10

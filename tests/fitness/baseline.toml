@@ -23,10 +23,7 @@
 "spotyt/cli/search.py::run_cli_mode" = 80
 "spotyt/cli/search.py::run_interactive_mode" = 79
 "spotyt/cli/search.py::setup_oauth" = 94
-"spotyt/download/pool.py::process_songs_threaded" = 151
-"spotyt/download/worker.py::_download_song" = 159
-"spotyt/download/worker.py::process_metadata_worker" = 86
-"spotyt/download/ytdlp.py::run_yt_dlp_with_context" = 157
+"spotyt/download/ytdlp.py::run_yt_dlp" = 157
 "spotyt/spotify/playlists.py::get_user_playlists" = 79
 "spotyt/spotify/tracks.py::get_liked_songs" = 94
 "spotyt/spotify/tracks.py::get_tracks_from_playlist" = 83
@@ -51,9 +48,7 @@
 "spotyt/cli/search.py::run_cli_mode" = 11
 "spotyt/cli/search.py::run_interactive_mode" = 12
 "spotyt/cli/search.py::setup_oauth" = 14
-"spotyt/download/pool.py::process_songs_threaded" = 25
-"spotyt/download/worker.py::_download_song" = 14
-"spotyt/download/ytdlp.py::run_yt_dlp_with_context" = 20
+"spotyt/download/ytdlp.py::run_yt_dlp" = 20
 "spotyt/download/ytdlp.py::search_youtube_for_lyrics" = 15
 "spotyt/spotify/playlists.py::get_user_playlists" = 12
 "spotyt/spotify/tracks.py::get_liked_songs" = 20

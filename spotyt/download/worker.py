@@ -5,9 +5,9 @@ import threading
 from spotyt.audio.artwork import embed_art_from_enriched
 from spotyt.audio.files import COMPLETE, UNTAGGED, check_song_file
 from spotyt.audio.tagger import tag_from_enriched
-from spotyt.download.ytdlp import find_lyrics_video, run_yt_dlp_with_context
+from spotyt.download.ytdlp import find_lyrics_video, run_yt_dlp
 from spotyt.log import get_logger
-from spotyt.store import initialize_download_state, mark_existing_file, should_skip_problem_song, update_download_state
+from spotyt.store import get_download_state, mark_existing_file, should_skip_problem_song, update_download_state
 
 logger = get_logger("download")
 
@@ -16,8 +16,21 @@ def get_song_duration_seconds(entry):
     duration_ms = (entry.get('spotify') or {}).get('duration_ms')
     return duration_ms / 1000 if duration_ms else None
 
-def download_song_worker(song_data):
-    """Download a song unless it is already on disk. Songs sharing a file run one at a time"""
+def get_song_names(entry):
+    """Returns (title, "Artist 1, Artist 2")"""
+    spotify = entry.get('spotify', {})
+    return spotify.get('name', 'Unknown'), ', '.join(spotify.get('artists', ['Unknown']))
+
+def get_video_id(entry):
+    youtube = entry.get("youtube") or {}
+    return (youtube.get("id") or {}).get("videoId")
+
+def download_song(song_data):
+    """
+    Download a song unless it is already on disk. Songs sharing a file run one at a time.
+
+    Returns {"status": "downloaded", "file_path", "entry"}, "skipped", "failed" or "cancelled"
+    """
     index, entry, total, output_dir, shared_context = song_data
     if shared_context['cancelled'].is_set():
         return "cancelled"
@@ -42,255 +55,149 @@ def download_song_worker(song_data):
             logger.info(f"[{index}/{total}] Already downloaded, adding tags: {filename}")
             result = {"status": "downloaded", "file_path": file_path, "entry": entry}
         else:
-            result = _download_song(song_data, filename)
+            result = _fetch_audio(song_data, filename)
 
         if isinstance(result, dict):
             shared_context['finished_files'].add(filename)
         return result
 
-def _download_song(song_data, safe_filename):
-    """Download a single song with JSON state tracking"""
+def _fetch_audio(song_data, filename):
+    """Download one song, with a lyrics video as fallback, and record the result in its download state"""
     index, entry, total, output_dir, shared_context = song_data
-    thread_id = threading.get_ident() % 1000
-    thread_name = threading.current_thread().name
-    process_id = os.getpid()
-    
-    # Get song info early for logging
-    spotify_name = entry.get('spotify', {}).get('name', 'Unknown')
-    spotify_artists = entry.get('spotify', {}).get('artists', ['Unknown'])
-    song_display = f"{spotify_name} by {', '.join(spotify_artists)}"
-    
-    logger.debug(f"Using filename: '{safe_filename}' for song: '{spotify_name}'")
-    
-    logger.debug(f"=== DOWNLOAD WORKER START === Song #{index}: '{song_display}' | Thread: {thread_name} (ID:{thread_id}) | PID: {process_id}")
-    logger.debug(f"Download worker started for song {index}")
-    
-    # Initialize and check download state
-    download_state = initialize_download_state(entry)
-    
-    # Check if this is a problem song that should be skipped
+    title, artists = get_song_names(entry)
+    download_state = get_download_state(entry)
+
     if should_skip_problem_song(download_state):
         update_download_state(entry, 'skipped', error="High failure rate - automatic skip")
         logger.info(f"[{index}/{total}] Skipped: Problem song ({download_state['failure_count']}/{download_state['attempt_count']} failures)")
         return "skipped"
-    
-    # Extract song info (already done above for early logging)
-    song_duration = get_song_duration_seconds(entry)
-    
-    logger.debug(f"=== SONG INFO === #{index} | Title: '{spotify_name}' | Artists: {spotify_artists} | Duration: {song_duration}s")
-    logger.debug(f"Processing: {spotify_name} by {', '.join(spotify_artists)}")
-    
-    youtube = entry.get("youtube")
-    if not youtube or not youtube.get("id") or not youtube["id"].get("videoId"):
-        logger.error(f"=== MISSING VIDEO ID === Song #{index} '{song_display}' | Thread: {thread_name} | No YouTube metadata")
+
+    video_id = get_video_id(entry)
+    if not video_id:
+        logger.error(f"=== MISSING VIDEO ID === Song #{index} '{title} by {artists}' | Thread: {threading.current_thread().name} | No YouTube metadata")
         logger.warning(f"Missing YouTube data for song {index}")
-        logger.info(f"[{index}/{total}] Skipped: Missing YouTube metadata - {spotify_name}")
+        logger.info(f"[{index}/{total}] Skipped: Missing YouTube metadata - {title}")
         return "skipped"
 
-    video_id = youtube["id"]["videoId"]
-    video_url = f"https://www.youtube.com/watch?v={video_id}"
-    
-    logger.debug(f"=== DOWNLOAD START === Song #{index} '{song_display}' | Thread: {thread_name} | URL: {video_url}")
-    logger.info(f"[{index}/{total}] Downloading: {spotify_name} by {', '.join(spotify_artists)}")
-    logger.debug(f"Video URL: {video_url}")
-
-    # Get batch context for smart delay calculation  
-    thread_count = shared_context.get('thread_count', 1)
-    batch_failures = shared_context.get('batch_failures', 0)
-    batch_attempts = shared_context.get('batch_attempts', 0)
-    
-    # Try primary download with thread-safe filename and context
-    download_result = run_yt_dlp_with_context(
-        video_url=video_url,
-        output_dir=output_dir,
-        audio_format="mp3",
-        audio_quality="0",
-        custom_filename=safe_filename,
-        thread_count=thread_count,
-        batch_failure_count=batch_failures,
-        batch_attempt_count=batch_attempts,
-        song_failure_count=download_state['failure_count'],
-        song_attempt_count=download_state['attempt_count']
-    )
-    logger.debug(f"Download attempt with safe filename: '{safe_filename}'")
-    
-    logger.debug(f"Primary download result: {download_result.get('status', 'Unknown')}")
+    logger.info(f"[{index}/{total}] Downloading: {title} by {artists}")
+    options = {
+        "output_dir": output_dir,
+        "custom_filename": filename,
+        # Decide how long to wait after a bot check
+        "thread_count": shared_context['thread_count'],
+        "batch_failure_count": shared_context['batch_failures'],
+        "batch_attempt_count": shared_context['batch_attempts'],
+        "song_failure_count": download_state['failure_count'],
+        "song_attempt_count": download_state['attempt_count'],
+    }
+    result = _run_download(video_id, options)
 
     # Ctrl+C also stops yt-dlp; don't count that as a failed attempt
-    if download_result["status"] != 200 and shared_context['cancelled'].is_set():
+    if result["status"] != 200 and shared_context['cancelled'].is_set():
         return "cancelled"
 
-    # If primary download failed with YouTube blocking, try lyrics video fallback
-    if download_result["status"] == 500:  # YouTube blocking detected
-        logger.debug("Trying lyrics video fallback")
-        logger.info(f"[{index}/{total}] Searching for lyrics video fallback...")
-        
-        lyrics_video_id = find_lyrics_video(
-            song_name=spotify_name,
-            artist_name=', '.join(spotify_artists),
-            expected_duration=song_duration
-        )
-        
-        if lyrics_video_id:
-            lyrics_url = f"https://www.youtube.com/watch?v={lyrics_video_id}"
-            logger.debug(f"Found lyrics video: {lyrics_url}")
-            logger.info(f"[{index}/{total}] Trying lyrics video...")
-            
-            lyrics_result = run_yt_dlp_with_context(
-                video_url=lyrics_url,
-                output_dir=output_dir,
-                audio_format="mp3",
-                audio_quality="0",
-                custom_filename=safe_filename,
-                thread_count=thread_count,
-                batch_failure_count=batch_failures,
-                batch_attempt_count=batch_attempts,
-                song_failure_count=download_state['failure_count'],
-                song_attempt_count=download_state['attempt_count']
-            )
-            
-            if lyrics_result["status"] == 200:
-                logger.debug("Lyrics video download successful")
-                logger.info(f"[{index}/{total}] Lyrics video download successful!")
-                download_result = lyrics_result
-            else:
-                logger.warning("Lyrics video also failed")
-        else:
-            logger.warning("No suitable lyrics video found")
+    if result["status"] == 500:  # Blocked or broken, but not private or missing
+        result = _try_lyrics_video(song_data, options) or result
 
-    # Update JSON state based on download result  
-    if download_result["status"] == 200:
-        # Success case handled below
-        pass
-    elif download_result["status"] == 500 and download_result.get("error") == "DL_BOT_DETECTED":
-        # Bot detection case - update state with delay info
-        delay_applied = download_result.get("delay_applied")
-        update_download_state(entry, 'bot_detected', 
-                            error="YouTube bot detection", 
-                            delay_applied=delay_applied)
-        # Update shared context for batch tracking
-        with shared_context.get('lock', threading.Lock()):
-            shared_context['batch_failures'] = shared_context.get('batch_failures', 0) + 1
-            shared_context['batch_attempts'] = shared_context.get('batch_attempts', 0) + 1
-        
-        logger.warning(f"[{index}/{total}] Failed: Bot detected (delay: {delay_applied:.1f}s)")
-        return "failed"
-    else:
-        # Other failure case
-        update_download_state(entry, 'failed', error=download_result.get('error', 'Unknown error'))
-        with shared_context.get('lock', threading.Lock()):
-            shared_context['batch_failures'] = shared_context.get('batch_failures', 0) + 1
-            shared_context['batch_attempts'] = shared_context.get('batch_attempts', 0) + 1
-            
-        logger.warning(f"[{index}/{total}] Failed: {download_result.get('error', 'Unknown error')}")
+    return _record_result(song_data, result)
+
+def _run_download(video_id, options):
+    video_url = f"https://www.youtube.com/watch?v={video_id}"
+    logger.debug(f"Video URL: {video_url} | Filename: {options['custom_filename']}")
+    return run_yt_dlp(video_url=video_url, **options)
+
+def _try_lyrics_video(song_data, options):
+    """Returns the download result, or None if there is no usable lyrics video"""
+    index, entry, total, _, _ = song_data
+    title, artists = get_song_names(entry)
+    logger.info(f"[{index}/{total}] Searching for lyrics video fallback...")
+
+    video_id = find_lyrics_video(song_name=title, artist_name=artists,
+                                 expected_duration=get_song_duration_seconds(entry))
+    if not video_id:
+        logger.warning("No suitable lyrics video found")
+        return None
+
+    logger.info(f"[{index}/{total}] Trying lyrics video...")
+    result = _run_download(video_id, options)
+    if result["status"] != 200:
+        logger.warning("Lyrics video also failed")
+        return None
+
+    logger.info(f"[{index}/{total}] Lyrics video download successful!")
+    return result
+
+def _record_result(song_data, result):
+    """Write the result of a download to the song's state and the counts of this run"""
+    index, entry, total, _, shared_context = song_data
+
+    if result["status"] != 200:
+        reason = _record_failure(entry, result)
+        _count_attempt(shared_context, failed=True)
+        logger.warning(f"[{index}/{total}] Failed: {reason}")
         return "failed"
 
-    file_path = download_result["path"]
+    file_path = result["path"]
     if not os.path.isfile(file_path):
         update_download_state(entry, 'failed', error="Downloaded file not found")
         logger.error(f"[{index}/{total}] Failed: Downloaded file not found")
         return "failed"
 
-    file_size = os.path.getsize(file_path)
-    
-    # Update JSON state for successful download
     update_download_state(entry, 'completed', file_path=file_path)
-    
-    # Update batch success tracking
-    with shared_context.get('lock', threading.Lock()):
-        shared_context['batch_attempts'] = shared_context.get('batch_attempts', 0) + 1
-        # Note: batch_failures not incremented on success
-    
-    logger.debug(f"=== DOWNLOAD SUCCESS === Song #{index} '{song_display}' | Thread: {thread_name} | File: {os.path.basename(file_path)} | Size: {file_size} bytes")
-    logger.debug(f"Download complete: {file_path} ({file_size} bytes)")
-    logger.info(f"[{index}/{total}] Download complete: {os.path.basename(file_path)} (by {', '.join(spotify_artists)})")
-    
-    logger.debug(f"=== DOWNLOAD WORKER END === Song #{index} '{song_display}' | Thread: {thread_name} | Returning success")
-    return {"status": "downloaded", "file_path": file_path, "entry": entry, "song_index": index, "song_name": song_display}
+    _count_attempt(shared_context, failed=False)
+    logger.debug(f"Download complete: {file_path} ({os.path.getsize(file_path)} bytes)")
+    logger.info(f"[{index}/{total}] Download complete: {os.path.basename(file_path)} (by {get_song_names(entry)[1]})")
+    return {"status": "downloaded", "file_path": file_path, "entry": entry}
 
-def process_metadata_worker(file_path, entry, thread_id):
-    """Worker function for processing metadata and artwork"""
-    current_thread = threading.current_thread()
-    process_id = os.getpid()
-    actual_thread_id = threading.get_ident() % 1000
-    
-    logger.debug(f"=== METADATA WORKER ENTRY === Worker: {thread_id} | Thread: {current_thread.name} (ID:{actual_thread_id}) | PID: {process_id}")
-    logger.debug(f"File: {os.path.basename(file_path)} | Full path: {file_path}")
-    logger.debug(f"Entry keys: {list(entry.keys()) if entry else 'None'}")
-    logger.debug(f"Starting metadata processing for: {os.path.basename(file_path)}")
-    
-    # Check file before processing
-    logger.debug(f"Checking file existence before metadata processing")
+def _record_failure(entry, result):
+    """Returns the reason to show"""
+    error = result.get("error", "Unknown error")
+    if error == "DL_BOT_DETECTED":
+        delay = result.get("delay_applied")
+        update_download_state(entry, 'bot_detected', error="YouTube bot detection", delay_applied=delay)
+        return f"Bot detected (delay: {delay:.1f}s)"
+    update_download_state(entry, 'failed', error=error)
+    return error
+
+def _count_attempt(shared_context, failed):
+    with shared_context['lock']:
+        shared_context['batch_attempts'] += 1
+        shared_context['batch_failures'] += failed
+
+def add_tags_and_artwork(file_path, entry):
+    """Returns "success" or "failed" """
     if not os.path.isfile(file_path):
         logger.error(f"File not found before metadata: {file_path}")
-        logger.debug(f"=== METADATA WORKER FAILED === Worker: {thread_id} | Reason: File missing")
         return "failed"
-    
-    file_size_before = os.path.getsize(file_path)
-    logger.debug(f"File exists, size before metadata: {file_size_before} bytes")
-    
-    # Additional file validation
-    if file_size_before == 0:
+    if os.path.getsize(file_path) == 0:
         logger.error(f"File is empty before metadata processing: {file_path}")
-        logger.debug(f"=== METADATA WORKER FAILED === Worker: {thread_id} | Reason: File empty")
         return "failed"
-    
-    # Tag metadata
-    logger.debug(f"=== ABOUT TO CALL TAGGER === File: {file_path}")
-    logger.debug(f"Entry passed to tagger: {entry is not None}")
-    logger.debug("Starting metadata tagging")
-    
+
     try:
-        tag_result = tag_from_enriched(entry, file_path)
-        logger.debug(f"=== TAGGER RETURNED === Result: {tag_result}")
+        result = tag_from_enriched(entry, file_path)
     except Exception as e:
         logger.error(f"=== TAGGER EXCEPTION === Error: {str(e)}")
-        logger.debug(f"Exception details:", exc_info=True)
+        logger.debug("Exception details:", exc_info=True)
         return "failed"
-    
-    if tag_result["status"] != 200:
-        logger.error(f"=== TAGGING FAILED === Error: {tag_result.get('error', 'Unknown error')}")
-        logger.debug(f"Failed tag result: {tag_result}")
+    if result["status"] != 200:
+        logger.error(f"=== TAGGING FAILED === Error: {result.get('error', 'Unknown error')}")
         return "failed"
-    
-    logger.debug("=== TAGGING COMPLETED SUCCESSFULLY ===")
-    
-    # Check file after tagging
-    logger.debug(f"Verifying file after tagging")
     if not os.path.isfile(file_path):
         logger.error(f"=== FILE DISAPPEARED === After tagging: {file_path}")
         return "failed"
-    
-    file_size_after_tags = os.path.getsize(file_path)
-    logger.debug(f"File size after tagging: {file_size_after_tags} bytes")
-    logger.debug(f"Size change: {file_size_before} -> {file_size_after_tags} bytes")
 
-    # Embed album art
-    logger.debug(f"=== ABOUT TO CALL ARTWORK === File: {file_path}")
-    logger.debug("Starting artwork embedding")
-    
     try:
-        art_result = embed_art_from_enriched(entry, file_path)
-        logger.debug(f"=== ARTWORK RETURNED === Result: {art_result}")
+        result = embed_art_from_enriched(entry, file_path)
     except Exception as e:
         logger.error(f"=== ARTWORK EXCEPTION === Error: {str(e)}")
-        logger.debug(f"Exception details:", exc_info=True)
+        logger.debug("Exception details:", exc_info=True)
         return "failed"
-    
-    if art_result["status"] != 200:
-        logger.error(f"Artwork embedding failed: {art_result.get('error', 'Unknown error')}")
+    if result["status"] != 200:
+        logger.error(f"Artwork embedding failed: {result.get('error', 'Unknown error')}")
         return "failed"
-    
-    logger.debug("Artwork embedding completed successfully")
-    
-    # Final file check
     if not os.path.isfile(file_path):
-        logger.error(f"File disappeared after artwork")
+        logger.error("File disappeared after artwork")
         return "failed"
-    
-    file_size_final = os.path.getsize(file_path)
-    logger.debug(f"Final file size: {file_size_final} bytes")
-    logger.debug(f"Total size change: {file_size_before} -> {file_size_final} bytes")
-    logger.debug(f"=== METADATA WORKER SUCCESS === Worker: {thread_id} | Thread: {current_thread.name} | File: {os.path.basename(file_path)}")
-    
+
+    logger.debug(f"Tags and artwork added: {file_path} ({os.path.getsize(file_path)} bytes)")
     return "success"

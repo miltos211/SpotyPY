@@ -15,9 +15,9 @@ DATE = r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d"
 
 def test_fresh_state():
     data = {}
-    assert store.initialize_download_state(data) == FRESH_STATE
+    assert store.get_download_state(data) == FRESH_STATE
     data["download_state"]["status"] = "completed"
-    assert store.initialize_download_state(data)["status"] == "completed", "existing state must be kept"
+    assert store.get_download_state(data)["status"] == "completed", "existing state must be kept"
 
 
 @pytest.mark.parametrize("status, expected", [
@@ -69,24 +69,24 @@ class TestJson:
     def test_round_trip(self, tmp_path):
         data = [entry(1, name="Ζορμπάς")]
         path = tmp_path / "x.json"
-        assert store.save_enriched_json(data, str(path)) is True
-        assert store.load_enriched_json(str(path)) == data
+        assert store.save_tracks(data, str(path)) is True
+        assert store.load_tracks(str(path)) == data
         assert "Ζορμπάς" in path.read_text(encoding="utf-8")
         assert list(tmp_path.iterdir()) == [path], "no temporary files left"
 
     def test_failed_save_keeps_the_old_file(self, tmp_path, monkeypatch):
         path = tmp_path / "x.json"
         path.write_text('["old"]')
-        assert store.save_enriched_json([object()], str(path)) is False
+        assert store.save_tracks([object()], str(path)) is False
         monkeypatch.setattr(store.os, "replace", lambda *a: (_ for _ in ()).throw(OSError("full")))
-        assert store.save_enriched_json(["new"], str(path)) is False
+        assert store.save_tracks(["new"], str(path)) is False
         assert path.read_text() == '["old"]'
 
     @pytest.mark.parametrize("content", [None, "{"])
     def test_bad_json(self, tmp_path, content):
         if content:
             (tmp_path / "x.json").write_text(content)
-        assert store.load_enriched_json("x.json") is None
+        assert store.load_tracks("x.json") is None
 
     def test_saving_while_threads_update(self, tmp_path):
         """A save must never see a half-updated song"""
@@ -102,7 +102,7 @@ class TestJson:
         [t.start() for t in threads]
         try:
             for _ in range(15):
-                assert store.save_enriched_json(data, str(tmp_path / "x.json"))
+                assert store.save_tracks(data, str(tmp_path / "x.json"))
                 for item in json.loads((tmp_path / "x.json").read_text()):
                     state = item["download_state"]
                     assert state["attempt_count"] == state["failure_count"] == len(state["delays_applied"])
@@ -112,7 +112,7 @@ class TestJson:
 
 
 class TestOneSong:
-    """_download_song with a scripted downloader"""
+    """_fetch_audio with a scripted downloader"""
     @pytest.fixture
     def work(self, monkeypatch, tmp_path):
         calls = []
@@ -130,10 +130,10 @@ class TestOneSong:
                     return {"status": 200, "path": str(make_mp3(tmp_path / "Song 1.mp3"))}
                 return result
 
-            monkeypatch.setattr(worker, "run_yt_dlp_with_context", download)
+            monkeypatch.setattr(worker, "run_yt_dlp", download)
             monkeypatch.setattr(worker, "find_lyrics_video", lambda **kw: lyrics)
             run.context = context
-            return worker.download_song_worker((1, data, 1, str(tmp_path), context))
+            return worker.download_song((1, data, 1, str(tmp_path), context))
 
         run.calls = calls
         return run
@@ -189,7 +189,7 @@ class TestOneSong:
         data = entry(1)
         assert work(data, self.ERROR, cancel=True) == "cancelled"
         assert data["download_state"]["attempt_count"] == 0, "Ctrl+C is not the song's fault"
-        assert worker.download_song_worker((1, data, 1, ".", work.context)) == "cancelled"
+        assert worker.download_song((1, data, 1, ".", work.context)) == "cancelled"
 
 
 class TestTagging:
@@ -199,24 +199,24 @@ class TestTagging:
 
     def test_success(self, song, web):
         web.cover()
-        assert worker.process_metadata_worker(str(song), entry(1), "t") == "success"
+        assert worker.add_tags_and_artwork(str(song), entry(1)) == "success"
         assert load("songfiles").check_song_file(str(song), entry(1)["spotify"]) == "complete"
 
     def test_unusable_files(self, tmp_path):
-        assert worker.process_metadata_worker("nope.mp3", entry(1), "t") == "failed"
+        assert worker.add_tags_and_artwork("nope.mp3", entry(1)) == "failed"
         (tmp_path / "empty.mp3").touch()
-        assert worker.process_metadata_worker("empty.mp3", entry(1), "t") == "failed"
+        assert worker.add_tags_and_artwork("empty.mp3", entry(1)) == "failed"
 
     @pytest.mark.parametrize("step", ["tag_from_enriched", "embed_art_from_enriched"])
     def test_step_failures(self, monkeypatch, song, web, step):
         web.cover()
         monkeypatch.setattr(worker, step, lambda e, path: {"status": 400, "error": "x"})
-        assert worker.process_metadata_worker(str(song), entry(1), "t") == "failed"
+        assert worker.add_tags_and_artwork(str(song), entry(1)) == "failed"
         monkeypatch.setattr(worker, step, lambda e, path: song.unlink() or {"status": 200})
-        assert worker.process_metadata_worker(str(song), entry(1), "t") == "failed"
+        assert worker.add_tags_and_artwork(str(song), entry(1)) == "failed"
 
     @pytest.mark.parametrize("step", ["tag_from_enriched", "embed_art_from_enriched"])
     def test_step_crashes(self, monkeypatch, song, web, step):
         web.cover()
         monkeypatch.setattr(worker, step, lambda e, path: 1 / 0)
-        assert worker.process_metadata_worker(str(song), entry(1), "t") == "failed"
+        assert worker.add_tags_and_artwork(str(song), entry(1)) == "failed"

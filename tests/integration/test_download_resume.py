@@ -38,10 +38,10 @@ class Run:
 
     def __call__(self):
         """Runs the real command and returns {"success": n, ...}"""
-        data = store.load_enriched_json(str(self.json))
+        data = store.load_tracks(str(self.json))
         if self.threads:
-            return pool.process_songs_threaded(data, str(self.songs), self.threads, json_path=str(self.json))
-        return pool.process_songs_sequential(data, str(self.songs), json_path=str(self.json))
+            return pool.download_threaded(data, str(self.songs), self.threads, json_path=str(self.json))
+        return pool.download_sequential(data, str(self.songs), json_path=str(self.json))
 
     @property
     def data(self):
@@ -153,8 +153,8 @@ def test_missing_artwork_is_fetched_next_time(run, web):
 
 def test_progress_is_saved_after_every_song(run, monkeypatch):
     saved = []
-    original = pool.save_enriched_json
-    monkeypatch.setattr(pool, "save_enriched_json", lambda data, path: saved.append(
+    original = pool.save_tracks
+    monkeypatch.setattr(pool, "save_tracks", lambda data, path: saved.append(
         sum(e["download_state"]["status"] == "completed" for e in data)) or original(data, path))
     run.write(*(entry(n) for n in range(1, 5)))
     run()
@@ -162,13 +162,13 @@ def test_progress_is_saved_after_every_song(run, monkeypatch):
 
 
 def test_without_a_json_path(tmp_path, ytdlp_command, threads):
-    process = pool.process_songs_threaded if threads else pool.process_songs_sequential
+    process = pool.download_threaded if threads else pool.download_sequential
     assert process([entry(1)], str(tmp_path))["success"] == 1
 
 
 def test_a_crashing_song_does_not_stop_threads(tmp_path, monkeypatch):
-    monkeypatch.setattr(pool, "download_song_worker", lambda song: 1 / 0)
-    assert pool.process_songs_threaded([entry(1), entry(2)], str(tmp_path), 2)["failed"] == 2
+    monkeypatch.setattr(pool, "download_song", lambda song: 1 / 0)
+    assert pool.download_threaded([entry(1), entry(2)], str(tmp_path), 2)["failed"] == 2
 
 
 class TestCommand:

@@ -124,8 +124,8 @@ def test_warnings_do_not_fail_a_download(run):
 def test_bot_block_waits_and_reports(run, monkeypatch, tmp_path):
     run.code, run.err, run.creates = 1, BOT_ERROR, []
     received = {}
-    monkeypatch.setattr(ytdlp, "calculate_smart_bot_delay", lambda **kw: received.update(kw) or 77.0)
-    result = ytdlp.run_yt_dlp_with_context(
+    monkeypatch.setattr(ytdlp, "bot_delay", lambda **kw: received.update(kw) or 77.0)
+    result = ytdlp.run_yt_dlp(
         URL, str(tmp_path), custom_filename="Song", thread_count=3,
         batch_failure_count=2, batch_attempt_count=5, song_failure_count=1, song_attempt_count=4)
     assert (result["status"], result["error"], result["delay_applied"]) == (500, "DL_BOT_DETECTED", 77.0)
@@ -139,12 +139,12 @@ def test_bot_block_waits_and_reports(run, monkeypatch, tmp_path):
     ("", False), ("ERROR: Video unavailable", False),
 ])
 def test_bot_detection(stderr, blocked):
-    assert botguard.detect_youtube_bot_blocking(stderr) is blocked
+    assert botguard.is_bot_blocked(stderr) is blocked
 
 
 def test_bot_detection_with_curly_apostrophe():
     """YouTube's own wording uses a curly apostrophe; the cookies hint still gives it away"""
-    assert botguard.detect_youtube_bot_blocking(
+    assert botguard.is_bot_blocked(
         "ERROR: [youtube] abc: Sign in to confirm you\u2019re not a bot. "
         "Use --cookies-from-browser or --cookies for the authentication.")
 
@@ -158,7 +158,7 @@ def test_bot_detection_with_curly_apostrophe():
 ])
 def test_delay_formula(monkeypatch, args, expected):
     monkeypatch.setattr(botguard.random, "uniform", lambda low, high: (low + high) / 2)
-    assert botguard.calculate_smart_bot_delay(**args) == pytest.approx(expected)
+    assert botguard.bot_delay(**args) == pytest.approx(expected)
 
 
 counts = st.integers(0, 50)
@@ -166,7 +166,7 @@ counts = st.integers(0, 50)
 
 @given(st.integers(1, 8), counts, counts, counts, counts)
 def test_property_delay_is_60_to_240_seconds(threads, failures, extra, song_failures, song_extra):
-    delay = botguard.calculate_smart_bot_delay(threads, failures, failures + extra, song_failures, song_failures + song_extra)
+    delay = botguard.bot_delay(threads, failures, failures + extra, song_failures, song_failures + song_extra)
     assert 60 <= delay <= 240
 
 
