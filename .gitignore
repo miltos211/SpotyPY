@@ -58,7 +58,6 @@ example/
 old_scripts/
 .cache
 .claude/
-.debug/
 .python-version
 common-issues-and-solutions-in-yt-dlp
 

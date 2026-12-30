@@ -12,7 +12,7 @@ import time
 import pytest
 
 from tests.conftest import write_executable
-from tests.support.modules import RESUME_SH, SCRIPTS, START_SH
+from tests.support.modules import OLD_TOOLS, SCRIPTS, START_SH, TOOLS
 
 pytestmark = pytest.mark.slow
 
@@ -210,14 +210,16 @@ class TestLikedSongs:
         assert shell.run("--liked-songs", "--test-limit", "2", "--resume") == ALL
 
 
+@pytest.mark.parametrize("folder", [TOOLS, OLD_TOOLS], ids=["tools", "old place"], scope="class")
 class TestResumeScript:
     def run(self, shell, monkeypatch, codes, *args):
         monkeypatch.setenv("EXIT_CODES", json.dumps(codes))
-        result = subprocess.run(["bash", RESUME_SH, *args], capture_output=True, text=True)
+        result = subprocess.run([self.folder / "resume_download.sh", *args], capture_output=True, text=True)
         return result.returncode, shell.steps()
 
     @pytest.fixture(autouse=True)
-    def files(self, tmp_path):
+    def files(self, tmp_path, folder):
+        self.folder = folder
         (tmp_path / "x.json").write_text("[]")
         (tmp_path / "songs").mkdir()
 

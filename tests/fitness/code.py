@@ -18,11 +18,11 @@ class Module:
 
     @property
     def layer(self):
-        """entry (scripts users run), tools, core (files directly in spotyt/), or the library folder, e.g. spotify"""
+        """entry (commands users run), tools, cli, core (files directly in spotyt/), or the library folder, e.g. spotify"""
         parts = self.path.relative_to(ROOT).parts
         if len(parts) == 1:
             return "entry"
-        return "tools" if parts[0] == ".debug" else "core" if len(parts) == 2 else parts[1]
+        return "tools" if parts[0] in ("tools", ".debug") else "core" if len(parts) == 2 else parts[1]
 
     @functools.cached_property
     def text(self):
@@ -66,18 +66,19 @@ def modules():
     """Every Python file of the project itself. Includes new files that aren't committed yet"""
     names = set(git("ls-files", "*.py")) | set(git("ls-files", "--others", "--exclude-standard", "*.py"))
     paths = {ROOT / n for n in names if not n.startswith(("tests/", "old_scripts/"))}
-    paths |= {p for folder in (".lib", ".debug") for p in (ROOT / folder).rglob("*.py")}
+    paths |= set((ROOT / ".debug").rglob("*.py"))
     return [Module(p) for p in sorted(paths) if p.exists()]
 
 
 def library():
-    return [m for m in modules() if m.layer not in ("entry", "tools")]
+    """The part that works without a command line"""
+    return [m for m in modules() if m.layer not in ("entry", "tools", "cli")]
 
 
 def import_name(module):
     """The name others import it by, e.g. spotyt.log"""
     parts = list(module.path.relative_to(ROOT).with_suffix("").parts)
-    if parts[0] in (".lib", ".debug"):
+    if parts[0] == ".debug":
         parts = parts[1:]
     return ".".join(parts[:-1] if parts[-1] == "__init__" else parts)
 

@@ -6,7 +6,7 @@ import sys
 import pytest
 
 from tests.support.data import entry, make_mp3, spotify_item
-from tests.support.modules import SCRIPTS, load
+from tests.support.modules import OLD_TOOLS, SCRIPTS, TOOLS, load
 from tests.unit.test_push import FakeYouTube
 from tests.unit.test_search import FakeMusic, hit
 from tests.unit.test_spotify import ID, FakeSpotify
@@ -19,6 +19,21 @@ def test_help_from_another_folder(script):
     result = subprocess.run([sys.executable, script, "--help"], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     assert "--debug" in result.stdout and script.name in result.stdout
+
+
+@pytest.mark.parametrize("folder", [TOOLS, OLD_TOOLS], ids=["tools", "old place"])
+def test_tools_from_another_folder(tmp_path, folder):
+    (tmp_path / "x.json").write_text(json.dumps([entry(1)]))
+    (tmp_path / "songs").mkdir()
+
+    def run(tool, *args, stdin=""):
+        result = subprocess.run([sys.executable, folder / tool, *args], input=stdin, capture_output=True, text=True)
+        assert result.stderr == ""
+        return result
+
+    assert "Extracted 1 links" in run("json_cleaner.py", stdin="x.json\nlinks.txt\n").stdout
+    assert "Files missing:             1" in run("json_sync.py", stdin="x.json\nsongs\ny\n").stdout
+    assert run("json_sync_batch.py", "x.json", "songs", "--dry-run").returncode == 1
 
 
 def test_whole_pipeline(tmp_path, monkeypatch, logs, web, ytdlp_command):

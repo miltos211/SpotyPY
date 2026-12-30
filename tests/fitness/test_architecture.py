@@ -9,17 +9,17 @@ import pytest
 
 from tests.fitness.code import git, import_graph, import_name, library, modules
 from tests.support.data import entry
-from tests.support.modules import IMPORT_PATHS, MODULES, ROOT, load
+from tests.support.modules import IMPORT_PATHS, MODULES, ROOT, SCRIPTS, load
 
 # Which library folders each one may use
-ALLOWED = {"core": set(), "utils": set(), "spotify": {"core"}, "audio": {"core"}, "youtube": {"core"}, "download": {"core"}}
+ALLOWED = {"core": set(), "spotify": {"core"}, "audio": {"core"}, "youtube": {"core"}, "download": {"core"}}
 
 # Outside libraries and the only places that may use them
 OWNERS = {
     "spotipy": {"spotify"},
-    "googleapiclient": {"youtube", "entry"},
+    "googleapiclient": {"youtube", "cli"},
     "google_auth_oauthlib": {"youtube"},
-    "ytmusicapi": {"entry"},
+    "ytmusicapi": {"cli"},
     "mutagen": {"audio"},
     "requests": {"audio"},
     "streamlit": {"entry"},
@@ -39,7 +39,7 @@ def test_finds_the_code():
 
 @pytest.mark.parametrize("module", library(), ids=lambda m: m.name)
 def test_layers(module):
-    """The library never depends on scripts, and its parts don't depend on each other, only on core"""
+    """The library never depends on scripts or the command line, and its parts don't depend on each other, only on core"""
     layers = {import_name(m): m.layer for m in modules()}
     used = {layers[name] for name in import_graph()[import_name(module)]} - {module.layer}
     assert used <= ALLOWED[module.layer]
@@ -139,5 +139,4 @@ class TestSpeed:
         assert self.timed(lambda: load("fetch").save_enriched_json(library_of_10000, str(tmp_path / "x.json"))) < 3
 
     def test_startup(self, tmp_path):
-        script = ROOT / f"{MODULES['fetch']}.py"
-        assert self.timed(lambda: subprocess.run([sys.executable, script, "--help"], capture_output=True, check=True)) < 10
+        assert self.timed(lambda: subprocess.run([sys.executable, SCRIPTS["fetch"], "--help"], capture_output=True, check=True)) < 10

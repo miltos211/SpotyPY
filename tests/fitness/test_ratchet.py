@@ -20,7 +20,7 @@ def test_refuses_to_raise(monkeypatch, tmp_path):
     monkeypatch.setattr("sys.argv", ["ratchet"])
     ratchet.main()
     rules = ratchet.read()
-    rules["file_lines"]["yt_FetchMK1.py"] = 400
+    rules["file_lines"]["spotyt/cli/download.py"] = 400
     ratchet.write(rules)
     before = ratchet.BASELINE.read_text()
     with pytest.raises(SystemExit, match="Refusing"):

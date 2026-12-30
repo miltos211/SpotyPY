@@ -8,14 +8,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
-IMPORT_PATHS = [ROOT, ROOT / ".lib", ROOT / ".debug"]
+IMPORT_PATHS = [ROOT]
 
 MODULES = {
     # Pipeline steps
-    "exporter": "spoty_exporter_MK1",
-    "search": "yt_searchtMK1",
-    "fetch": "yt_FetchMK1",
-    "push": "yt_PushMK1",
+    "exporter": "spotyt.cli.export",
+    "search": "spotyt.cli.search",
+    "fetch": "spotyt.cli.download",
+    "push": "spotyt.cli.push",
     # Library
     "spotify_auth": "spotyt.spotify.auth",
     "spotify_features": "spotyt.spotify.features_return",
@@ -29,13 +29,13 @@ MODULES = {
     "tagger": "spotyt.audio.tagger",
     "artwork": "spotyt.audio.artwork",
     "songfiles": "spotyt.audio.files",
-    "paths": "utils.paths",
-    "cli": "utils.cli",
+    "paths": "spotyt.cli.paths",
+    "cli": "spotyt.cli.common",
     "log": "spotyt.log",
     # Tools
-    "json_sync": "json_sync",
-    "json_sync_batch": "json_sync_batch",
-    "json_cleaner": "json_cleaner",
+    "json_sync": "tools.json_sync",
+    "json_sync_batch": "tools.json_sync_batch",
+    "json_cleaner": "tools.json_cleaner",
 }
 
 # Commands users run
@@ -46,7 +46,8 @@ SCRIPTS = {
     "push": ROOT / "yt_PushMK1.py",
 }
 START_SH = ROOT / "start.sh"
-RESUME_SH = ROOT / ".debug" / "resume_download.sh"
+TOOLS = ROOT / "tools"
+OLD_TOOLS = ROOT / ".debug"  # only forwards to TOOLS
 
 
 def add_import_paths():

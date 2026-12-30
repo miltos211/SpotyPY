@@ -39,7 +39,7 @@ A comprehensive Python application that transfers Spotify playlists to YouTube M
 - **Automatic resume** - rerun the download and finished songs are skipped; progress is saved after every song
 - **One file per song** - different songs with the same title get the artist added to the filename
 - **Smart synchronization** - updates JSON state to match actual downloaded files
-- **One-command resume** - `.debug/resume_download.sh` for complete automation
+- **One-command resume** - `tools/resume_download.sh` for complete automation
 - **Safe operation** - automatic backups and dry-run modes for testing
 
 ## 🚀 Quick Start
@@ -231,7 +231,8 @@ Key packages: `spotipy`, `ytmusicapi`, `yt-dlp`, `mutagen`, `requests`, `google-
 - `spotyt/download/` - Downloads with yt-dlp
 - `spotyt/audio/` - Tags, artwork, song filenames and checks of MP3s on disk
 - `spotyt/log.py` - Logging
-- `.lib/utils/` - CLI parsing and path validation
+- `spotyt/cli/` - The four commands: arguments, menus and path checks. The `*_MK1.py` files only start these
+- `tools/` - Helpers for checking and repairing earlier runs
 
 ### Enhanced JSON Structure
 The enriched JSON files now include persistent download state tracking for intelligent retry and resume functionality:
@@ -349,8 +350,7 @@ project/
 ├── out/           # JSON exports and enriched data
 ├── songs/         # Downloaded MP3 files with metadata
 ├── logs/          # Debug and application logs
-├── old_scripts/   # Automatic backups of modified files
-└── .debug/        # Utility scripts for troubleshooting
+└── old_scripts/   # Automatic backups of modified files
 ```
 
 ### 4. Utility Tools
@@ -360,13 +360,13 @@ The project includes several utility scripts for advanced users:
 ```bash
 # In these commands, songs/ is the folder holding that playlist's MP3s
 # Interactive JSON-MP3 sync with dry-run mode
-python .debug/json_sync.py
+python tools/json_sync.py
 
 # Batch sync for automation (with exit codes)
-python .debug/json_sync_batch.py out/enriched.json songs/ [--dry-run]
+python tools/json_sync_batch.py out/enriched.json songs/ [--dry-run]
 
 # Complete automated resume: sync + download + verify
-.debug/resume_download.sh out/enriched.json songs/ [threads]
+tools/resume_download.sh out/enriched.json songs/ [threads]
 ```
 
 **Resume System Features:**
@@ -381,7 +381,7 @@ python .debug/json_sync_batch.py out/enriched.json songs/ [--dry-run]
 #### **URL Extraction Tool**
 ```bash
 # Extract YouTube URLs from enriched JSON (for external tools)
-python .debug/json_cleaner.py
+python tools/json_cleaner.py
 ```
 
 This utility converts enriched JSON files to plain text lists of YouTube URLs, useful for:
@@ -392,13 +392,13 @@ This utility converts enriched JSON files to plain text lists of YouTube URLs, u
 #### **Common Use Cases**
 ```bash
 # Resume interrupted download
-.debug/resume_download.sh out/playlist_enriched.json songs/ 3
+tools/resume_download.sh out/playlist_enriched.json songs/ 3
 
 # Check what's missing without downloading
-python .debug/json_sync_batch.py out/enriched.json songs/ --dry-run
+python tools/json_sync_batch.py out/enriched.json songs/ --dry-run
 
 # Fix JSON after manually moving/deleting files
-python .debug/json_sync.py  # Interactive mode with prompts
+python tools/json_sync.py  # Interactive mode with prompts
 ```
 
 ## 🐛 Troubleshooting
@@ -437,7 +437,7 @@ python .debug/json_sync.py  # Interactive mode with prompts
 - **Refresh instead** - `--fresh` exports and searches again to pick up new songs; downloaded songs are still skipped
 - **Automatic detection** - Resume utilities detect missing/corrupted files
 - **Perfect synchronization** - JSON state updated to match actual files
-- **One-command resume** - `.debug/resume_download.sh` handles everything automatically
+- **One-command resume** - `tools/resume_download.sh` handles everything automatically
 - Use resume utilities when downloads are interrupted or files are accidentally deleted
 
 **Liked songs authentication issues**:

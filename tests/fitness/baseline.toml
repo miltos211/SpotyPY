@@ -1,97 +1,91 @@
 # Known debt. Lower it with: python -m tests.fitness.ratchet
 
 [file_lines]
-".lib/utils/paths.py" = 311
 "dashboard.py" = 411
-"spoty_exporter_MK1.py" = 326
 "spotyt/audio/tagger.py" = 411
+"spotyt/cli/download.py" = 917
+"spotyt/cli/export.py" = 323
+"spotyt/cli/paths.py" = 311
+"spotyt/cli/push.py" = 334
+"spotyt/cli/search.py" = 670
 "spotyt/download/ytdlp.py" = 376
-"yt_FetchMK1.py" = 920
-"yt_PushMK1.py" = 337
-"yt_searchtMK1.py" = 673
 
 [function_lines]
-".debug/json_sync.py::sync_json_with_mp3s" = 102
 "dashboard.py::create_playlist_page" = 113
 "dashboard.py::download_audio_page" = 72
 "dashboard.py::export_spotify_page" = 69
 "dashboard.py::search_youtube_page" = 81
-"spoty_exporter_MK1.py::run_cli_mode" = 104
-"spoty_exporter_MK1.py::run_interactive_mode" = 95
 "spotyt/audio/tagger.py::tag_from_enriched" = 104
 "spotyt/audio/tagger.py::tag_mp3" = 220
+"spotyt/cli/download.py::_download_song" = 159
+"spotyt/cli/download.py::process_metadata_worker" = 86
+"spotyt/cli/download.py::process_songs_threaded" = 151
+"spotyt/cli/download.py::run_cli_mode" = 72
+"spotyt/cli/export.py::run_cli_mode" = 104
+"spotyt/cli/export.py::run_interactive_mode" = 95
+"spotyt/cli/push.py::run_cli_mode" = 65
+"spotyt/cli/search.py::rate_limited_request" = 62
+"spotyt/cli/search.py::run_cli_mode" = 80
+"spotyt/cli/search.py::run_interactive_mode" = 79
+"spotyt/cli/search.py::setup_oauth" = 94
 "spotyt/download/ytdlp.py::run_yt_dlp_with_context" = 157
 "spotyt/spotify/playlists.py::get_user_playlists" = 79
 "spotyt/spotify/tracks.py::get_liked_songs" = 94
 "spotyt/spotify/tracks.py::get_tracks_from_playlist" = 83
 "spotyt/youtube/auth.py::get_youtube_client" = 80
-"yt_FetchMK1.py::_download_song" = 159
-"yt_FetchMK1.py::process_metadata_worker" = 86
-"yt_FetchMK1.py::process_songs_threaded" = 151
-"yt_FetchMK1.py::run_cli_mode" = 72
-"yt_PushMK1.py::run_cli_mode" = 65
-"yt_searchtMK1.py::rate_limited_request" = 62
-"yt_searchtMK1.py::run_cli_mode" = 80
-"yt_searchtMK1.py::run_interactive_mode" = 79
-"yt_searchtMK1.py::setup_oauth" = 94
+"tools/json_sync.py::sync_json_with_mp3s" = 102
 
 [complexity]
-".debug/json_sync.py::sync_json_with_mp3s" = 12
 "dashboard.py::create_playlist_page" = 22
 "dashboard.py::download_audio_page" = 12
 "dashboard.py::search_youtube_page" = 15
-"spoty_exporter_MK1.py::main" = 12
-"spoty_exporter_MK1.py::run_cli_mode" = 18
-"spoty_exporter_MK1.py::run_interactive_mode" = 16
 "spotyt/audio/files.py::check_song_file" = 13
 "spotyt/audio/tagger.py::tag_from_enriched" = 26
 "spotyt/audio/tagger.py::tag_mp3" = 51
+"spotyt/cli/download.py::_download_song" = 14
+"spotyt/cli/download.py::main" = 11
+"spotyt/cli/download.py::process_songs_threaded" = 25
+"spotyt/cli/export.py::main" = 12
+"spotyt/cli/export.py::run_cli_mode" = 18
+"spotyt/cli/export.py::run_interactive_mode" = 16
+"spotyt/cli/push.py::add_video_to_playlist" = 13
+"spotyt/cli/push.py::create_playlist" = 13
+"spotyt/cli/push.py::run_cli_mode" = 13
+"spotyt/cli/search.py::rate_limited_request" = 14
+"spotyt/cli/search.py::run_cli_mode" = 11
+"spotyt/cli/search.py::run_interactive_mode" = 12
+"spotyt/cli/search.py::setup_oauth" = 14
 "spotyt/download/ytdlp.py::run_yt_dlp_with_context" = 20
 "spotyt/download/ytdlp.py::search_youtube_for_lyrics" = 15
 "spotyt/spotify/playlists.py::get_user_playlists" = 12
 "spotyt/spotify/tracks.py::get_liked_songs" = 20
 "spotyt/spotify/tracks.py::get_tracks_from_playlist" = 16
 "spotyt/youtube/auth.py::get_youtube_client" = 15
-"yt_FetchMK1.py::_download_song" = 14
-"yt_FetchMK1.py::main" = 11
-"yt_FetchMK1.py::process_songs_threaded" = 25
-"yt_PushMK1.py::add_video_to_playlist" = 13
-"yt_PushMK1.py::create_playlist" = 13
-"yt_PushMK1.py::run_cli_mode" = 13
-"yt_searchtMK1.py::rate_limited_request" = 14
-"yt_searchtMK1.py::run_cli_mode" = 11
-"yt_searchtMK1.py::run_interactive_mode" = 12
-"yt_searchtMK1.py::setup_oauth" = 14
+"tools/json_sync.py::sync_json_with_mp3s" = 12
 
 [library_prints]
-".lib/utils/cli.py" = 3
 "spotyt/log.py" = 1
 
 [script_prints]
-".debug/json_cleaner.py" = 3
-".debug/json_sync.py" = 26
-".debug/json_sync_batch.py" = 14
-"spoty_exporter_MK1.py" = 7
-"yt_FetchMK1.py" = 25
-"yt_PushMK1.py" = 10
-"yt_searchtMK1.py" = 52
+"spotyt/cli/common.py" = 3
+"spotyt/cli/download.py" = 25
+"spotyt/cli/export.py" = 7
+"spotyt/cli/push.py" = 10
+"spotyt/cli/search.py" = 52
+"tools/json_cleaner.py" = 3
+"tools/json_sync.py" = 26
+"tools/json_sync_batch.py" = 14
 
 [library_prompts]
-".lib/utils/cli.py" = 4
 
 [library_exits]
-".lib/utils/cli.py" = 4
 
 [bare_excepts]
 "dashboard.py" = 9
 
 [path_hacks]
-".debug/json_sync.py" = 1
-".debug/json_sync_batch.py" = 1
-"spoty_exporter_MK1.py" = 1
-"yt_FetchMK1.py" = 1
-"yt_PushMK1.py" = 1
-"yt_searchtMK1.py" = 1
+"tools/json_sync.py" = 1
+"tools/json_sync_batch.py" = 1
 
 [duplicate_functions]
 "get_song_duration_seconds" = 2
@@ -107,7 +101,3 @@
 "spotyt/youtube/search.py" = 1
 
 [hidden_files]
-".debug/json_cleaner.py" = 1
-".debug/json_sync.py" = 1
-".debug/json_sync_batch.py" = 1
-".debug/resume_download.sh" = 1

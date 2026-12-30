@@ -1,29 +1,6 @@
-import json
-import os
-
-def main():
-    input_path = input("Enter path to enriched JSON file: ").strip()
-    output_path = input("Enter path for output TXT file: ").strip()
-
-    if not os.path.isfile(input_path):
-        print(" Input file not found.")
-        return
-
-    with open(input_path, "r", encoding="utf-8") as f:
-        data = json.load(f)
-
-    links = []
-    for entry in data:
-        youtube = entry.get("youtube")
-        if youtube and youtube.get("id") and youtube["id"].get("videoId"):
-            video_id = youtube["id"]["videoId"]
-            links.append(f"https://www.youtube.com/watch?v={video_id}")
-
-    with open(output_path, "w", encoding="utf-8") as f:
-        f.write("\n".join(links))
-
-    print(f"\n Extracted {len(links)} links.")
-    print(f" Saved to: {output_path}")
+"""Old place of tools/json_cleaner.py, so that existing commands keep working."""
+import runpy
+from pathlib import Path
 
 if __name__ == "__main__":
-    main()
+    runpy.run_path(str(Path(__file__).resolve().parents[1] / "tools" / "json_cleaner.py"), run_name="__main__")

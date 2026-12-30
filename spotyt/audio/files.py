@@ -1,5 +1,5 @@
 """
-Which file belongs to which song. Shared by yt_FetchMK1.py and .debug/json_sync.py
+Which file belongs to which song. Shared by spotyt/cli/download.py and tools/json_sync.py
 so that both always agree on filenames and on what counts as finished.
 """
 import os
