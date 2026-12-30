@@ -40,7 +40,6 @@ def test_find_playlist_by_url():
     assert exporter.find_playlist(f"https://open.spotify.com/playlist/{ID}", LISTS) == ID
 
 
-@pytest.mark.known_bug("a playlist whose name has a word of 22+ letters is mistaken for an ID")
 def test_find_playlist_with_a_long_word():
     lists = [{"name": "supercalifragilisticexpialidocious", "id": "x"}]
     assert exporter.find_playlist("supercalifragilisticexpialidocious", lists) == "x"
@@ -93,7 +92,6 @@ def test_menu(spotify, tmp_path, answers, logs):
     assert "run option 1 first" in logs.text()
 
 
-@pytest.mark.known_bug("the menu crashes while reporting a failed export")
 @pytest.mark.parametrize("step", ["playlist", "liked"])
 def test_menu_survives_a_failed_export(monkeypatch, spotify, answers, step):
     failed = lambda *a, **k: {"status": 500, "error": "x"}

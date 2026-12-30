@@ -55,7 +55,8 @@ def playlist(n):
 
 @pytest.mark.parametrize("text, expected", [
     (ID, ID), (f"https://open.spotify.com/playlist/{ID}?si=abc", ID), (f"spotify:playlist:{ID}", ID),
-    ("My Playlist", None), ("", None)])
+    (f" {ID} ", ID), (f"https://open.spotify.com/user/me/playlist/{ID}/", ID), (f"{ID}?si=abc", ID),
+    (ID + "x", None), (f"{ID} mix", None), ("My Playlist", None), ("", None)])
 def test_playlist_id(text, expected):
     assert tracks.extract_playlist_id(text) == expected
     assert load("spotify_utils").extract_playlist_id(text) == expected

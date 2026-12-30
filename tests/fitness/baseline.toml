@@ -1,11 +1,11 @@
 # Known debt. Lower it with: python -m tests.fitness.ratchet
 
 [file_lines]
-".lib/metadata/download.py" = 379
-".lib/metadata/tagger.py" = 413
+".lib/metadata/download.py" = 376
+".lib/metadata/tagger.py" = 411
 ".lib/utils/paths.py" = 311
 "dashboard.py" = 411
-"spoty_exporter_MK1.py" = 328
+"spoty_exporter_MK1.py" = 326
 "yt_FetchMK1.py" = 920
 "yt_PushMK1.py" = 337
 "yt_searchtMK1.py" = 673
@@ -13,8 +13,8 @@
 [function_lines]
 ".debug/json_sync.py::sync_json_with_mp3s" = 102
 ".lib/metadata/download.py::run_yt_dlp_with_context" = 157
-".lib/metadata/tagger.py::tag_from_enriched" = 105
-".lib/metadata/tagger.py::tag_mp3" = 224
+".lib/metadata/tagger.py::tag_from_enriched" = 104
+".lib/metadata/tagger.py::tag_mp3" = 220
 ".lib/spotify/playlist_tracks.py::get_liked_songs" = 94
 ".lib/spotify/playlist_tracks.py::get_tracks_from_playlist" = 83
 ".lib/spotify/playlists.py::get_user_playlists" = 79
@@ -24,7 +24,7 @@
 "dashboard.py::export_spotify_page" = 69
 "dashboard.py::search_youtube_page" = 81
 "spoty_exporter_MK1.py::run_cli_mode" = 104
-"spoty_exporter_MK1.py::run_interactive_mode" = 97
+"spoty_exporter_MK1.py::run_interactive_mode" = 95
 "yt_FetchMK1.py::_download_song" = 159
 "yt_FetchMK1.py::process_metadata_worker" = 86
 "yt_FetchMK1.py::process_songs_threaded" = 151
@@ -40,7 +40,7 @@
 ".lib/metadata/download.py::run_yt_dlp_with_context" = 20
 ".lib/metadata/download.py::search_youtube_for_lyrics" = 15
 ".lib/metadata/tagger.py::tag_from_enriched" = 26
-".lib/metadata/tagger.py::tag_mp3" = 52
+".lib/metadata/tagger.py::tag_mp3" = 51
 ".lib/spotify/playlist_tracks.py::get_liked_songs" = 20
 ".lib/spotify/playlist_tracks.py::get_tracks_from_playlist" = 16
 ".lib/spotify/playlists.py::get_user_playlists" = 12
@@ -83,7 +83,6 @@
 ".lib/utils/cli.py" = 4
 
 [bare_excepts]
-".lib/metadata/download.py" = 1
 "dashboard.py" = 9
 
 [path_hacks]
@@ -95,7 +94,6 @@
 "yt_searchtMK1.py" = 1
 
 [duplicate_functions]
-"extract_playlist_id" = 2
 "get_song_duration_seconds" = 2
 "parse_arguments" = 4
 "print_menu" = 3

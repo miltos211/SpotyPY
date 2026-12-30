@@ -352,18 +352,15 @@ def search_youtube_for_lyrics(query, expected_duration=None):
 
 def parse_duration(duration_str):
     """
-    Parse duration string (like "3:45" or "1:23:45") to seconds
+    Parse duration string (like "45", "3:45" or "1:23:45") to seconds
     """
     try:
-        parts = duration_str.split(':')
-        if len(parts) == 2:  # MM:SS
-            return int(parts[0]) * 60 + int(parts[1])
-        elif len(parts) == 3:  # HH:MM:SS
-            return int(parts[0]) * 3600 + int(parts[1]) * 60 + int(parts[2])
-        else:
-            return None
-    except:
+        parts = [int(part) for part in duration_str.split(':')]
+    except (AttributeError, ValueError):
         return None
+    if len(parts) > 3:
+        return None
+    return sum(part * 60 ** power for power, part in enumerate(reversed(parts)))
 
 def get_song_duration_seconds(entry):
     """Extract song duration from Spotify data and convert to seconds"""

@@ -1,21 +1,15 @@
-import re
 import json
 import os
 import spotipy
 from datetime import datetime
+
+from spotify.utils import extract_playlist_id
 
 # Import proper logging system
 from utils.logging import get_logger
 
 # Initialize logger for this module
 logger = get_logger("spotify_tracks")
-
-def extract_playlist_id(playlist_input):
-    """
-    Extracts the playlist ID from a Spotify URL or returns it directly if it's already an ID.
-    """
-    match = re.search(r"(playlist/)?([a-zA-Z0-9]{22})", playlist_input)
-    return match.group(2) if match else None
 
 def get_tracks_from_playlist(sp, playlist_input, export_path=None):
     """

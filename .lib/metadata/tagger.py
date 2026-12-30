@@ -8,6 +8,9 @@ from utils.logging import get_logger
 # Initialize logger for tagger module
 logger = get_logger('tagger')
 
+# EasyID3 has no explicit field. This is the name other players and tag editors use
+EasyID3.RegisterTXXXKey('explicit', 'ITUNESADVISORY')
+
 def clean_string(text, max_length=None):
     """Clean and validate string input"""
     if not text:
@@ -234,11 +237,7 @@ def tag_mp3(file_path, metadata):
         
         # Handle explicit content flag
         if metadata.get("explicit") is not None:
-            try:
-                explicit = bool(metadata["explicit"])
-                audio_tags["explicit"] = "1" if explicit else "0"
-            except (ValueError, TypeError):
-                pass
+            audio_tags["explicit"] = "1" if metadata["explicit"] else "0"
         
         # Handle Spotify ID and URL as custom fields (for reference)
         # Note: EasyID3 doesn't support "comment" field, so we'll use "website" for URL
@@ -317,8 +316,8 @@ def tag_from_enriched(enriched_entry, file_path):
         spotify = enriched_entry.get("spotify", {})
         logger.debug(f"Spotify section keys: {list(spotify.keys()) if spotify else 'None'}")
         
-        youtube = enriched_entry.get("youtube", {})
-        logger.debug(f"YouTube section keys: {list(youtube.keys()) if youtube else 'None'}")
+        youtube = enriched_entry.get("youtube") or {}  # None if there was no match
+        logger.debug(f"YouTube section keys: {list(youtube.keys())}")
         
         # Prioritize Spotify data - it's usually the most reliable
         logger.debug(f"Building metadata object from enriched entry")
@@ -382,7 +381,6 @@ def tag_from_enriched(enriched_entry, file_path):
         
         # Fallback to YouTube only if Spotify data is missing
         if not meta.get("title"):
-            youtube = enriched_entry.get("youtube", {})
             snippet = youtube.get("snippet", {})
             yt_title = snippet.get("title", "")
             

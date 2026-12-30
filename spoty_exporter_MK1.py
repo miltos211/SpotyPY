@@ -252,7 +252,6 @@ def run_interactive_mode():
                 logger.info(f" Exported {len(result['tracks'])} tracks to {output_path}")
             else:
                 logger.error(f"Failed to export: {result['error']}")
-                logger.error(" Failed to export:", result["error"])
 
         elif choice == "3":
             logger.info("User chose to export liked songs")
@@ -282,7 +281,6 @@ def run_interactive_mode():
                     logger.info(f" Exported {track_count} liked songs to {json_path}")
             else:
                 logger.error(f"Failed to export liked songs: {result['error']}")
-                logger.error(" Failed to export liked songs:", result["error"])
 
         elif choice == "0":
             logger.info("User chose to exit")

@@ -176,7 +176,6 @@ def test_parse_duration(text, seconds):
     assert ytdlp.parse_duration(text) == seconds
 
 
-@pytest.mark.known_bug("yt-dlp prints durations under a minute as plain seconds")
 def test_parse_duration_under_a_minute():
     assert ytdlp.parse_duration("45") == 45
 

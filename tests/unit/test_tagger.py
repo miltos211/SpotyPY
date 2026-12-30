@@ -23,7 +23,7 @@ def test_all_fields(song):
     data = entry(7, artists=["Main", "Guest"], disc_number=2, genres=["rock", "pop"])
     assert tagger.tag_from_enriched(data, str(song)) == {"status": 200}
     assert tags_of(song) == {
-        "title": "Song 7", "artist": "Main", "albumartist": "Main, Guest", "album": "Album 7",
+        "explicit": "0", "title": "Song 7", "artist": "Main", "albumartist": "Main, Guest", "album": "Album 7",
         "date": "2001", "tracknumber": "7", "discnumber": "2", "genre": "rock", "length": "200",
         "isrc": data["spotify"]["isrc"], "website": data["spotify"]["spotify_url"],
     }
@@ -48,10 +48,10 @@ def test_old_tags_are_replaced(song):
     assert tags_of(song)["title"] == "Song 2" and "genre" not in tags_of(song)
 
 
-@pytest.mark.known_bug("the explicit flag is never written: EasyID3 has no such field and the error is swallowed")
-def test_explicit_flag(song):
-    tagger.tag_from_enriched(entry(1, explicit=True), str(song))
-    assert any("explicit" in key.lower() for key in ID3(song))
+@pytest.mark.parametrize("explicit, expected", [(True, ["1"]), (False, ["0"]), (None, [])])
+def test_explicit_flag(song, explicit, expected):
+    tagger.tag_from_enriched(entry(1, explicit=explicit), str(song))
+    assert [str(frame) for frame in ID3(song).getall("TXXX:ITUNESADVISORY")] == expected
 
 
 @pytest.mark.parametrize("changes, field, expected", [
@@ -93,7 +93,6 @@ def test_title_falls_back_to_filename(song):
     assert tags_of(song)["title"] == "Song"
 
 
-@pytest.mark.known_bug("a song without a title and without a YouTube match crashes the fallback")
 def test_no_title_and_no_match(song):
     assert tagger.tag_from_enriched(entry(1, video_id=None, name=None), str(song))["status"] == 200
 

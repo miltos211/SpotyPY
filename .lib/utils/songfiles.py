@@ -4,6 +4,7 @@ so that both always agree on filenames and on what counts as finished.
 """
 import os
 import re
+import unicodedata
 
 from mutagen.id3 import ID3
 from mutagen.mp3 import MP3
@@ -15,10 +16,25 @@ UNTAGGED = "untagged"  # audio without tags or artwork; could also be a partial 
 OTHER = "other"        # tagged as a different song
 
 
+# Filesystems allow 255 bytes. Leave room for a number and for yt-dlp's temporary endings
+MAX_NAME_BYTES = 200
+
+
+def limit_bytes(name):
+    """Shorten a name that is too long for the filesystem, without cutting a character in half"""
+    data = name.encode('utf-8', 'ignore')
+    return name if len(data) <= MAX_NAME_BYTES else data[:MAX_NAME_BYTES].decode('utf-8', 'ignore').strip()
+
+
+def filename_key(name):
+    """Equal for names that are the same file on macOS or Windows (case, and how accents are stored)"""
+    return unicodedata.normalize('NFC', name.lower())
+
+
 def sanitize_filename(name):
     """Create a safe filename from song/artist name"""
     safe_name = re.sub(r'[<>:"/\\|?*]', '', name or '')
-    return safe_name.strip()[:100] or 'Unknown'
+    return limit_bytes(safe_name.strip()[:100]) or 'Unknown'
 
 
 def assign_filenames(entries):
@@ -28,7 +44,7 @@ def assign_filenames(entries):
     The first song with a title keeps the plain title. Different songs with the
     same title get the artist added. Duplicates of one recording share a file.
     """
-    owners = {}  # lowercase filename -> recording (macOS/Windows ignore case)
+    owners = {}  # filename_key -> recording
     by_recording = {}
     names = []
     for index, entry in enumerate(entries):
@@ -39,12 +55,12 @@ def assign_filenames(entries):
         name = by_recording.get(recording)
         if name is None:
             artist = sanitize_filename(', '.join(spotify.get('artists') or []))
-            with_artist = f"{title[:60].strip()} - {artist[:35].strip()}"
+            with_artist = limit_bytes(f"{title[:60].strip()} - {artist[:35].strip()}")
             name, number = title, 1
-            while name.lower() in owners:
+            while filename_key(name) in owners:
                 name = with_artist if number == 1 else f"{with_artist} ({number})"
                 number += 1
-            owners[name.lower()] = recording
+            owners[filename_key(name)] = recording
             by_recording[recording] = name
         names.append(name)
     return names

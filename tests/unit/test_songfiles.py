@@ -57,15 +57,15 @@ def test_entries_with_missing_data():
         "Unknown", "Unknown - Unknown", "Unknown - Unknown (2)"]
 
 
-@pytest.mark.known_bug("accents stored in two Unicode forms are one file on macOS but get the same-looking name twice")
 def test_unicode_forms_do_not_clash():
     composed, decomposed = names(track(1, name="Caf\u00e9"), track(2, name="Cafe\u0301"))
     assert unicodedata.normalize("NFC", composed) != unicodedata.normalize("NFC", decomposed)
 
 
-@pytest.mark.known_bug("long non-Latin titles exceed the 255-byte filename limit on Linux")
 def test_filename_fits_in_255_bytes():
-    assert len(f"{names(track(1, name='日' * 100))[0]}.mp3".encode()) <= 255
+    same = [track(n, name="日" * 100, artists=["本" * 50]) for n in range(1, 4)]
+    result = names(*same)
+    assert len(set(result)) == 3 and all(len(f"{name}.mp3".encode()) <= 220 for name in result)
 
 
 titles = st.text(max_size=130)
@@ -82,8 +82,8 @@ def test_property_filenames(rows):
     owner = {}
     for name, (_, _, recording) in zip(result, rows):
         assert name and name == name.strip() and len(name) <= 110
-        assert not set(name) & set('<>:"/\\|?*')
-        assert owner.setdefault(name.lower(), recording) == recording
+        assert not set(name) & set('<>:"/\\|?*') and len(name.encode()) <= 220
+        assert owner.setdefault(unicodedata.normalize("NFC", name.lower()), recording) == recording
 
 
 @pytest.fixture
