@@ -204,7 +204,7 @@ The application includes an advanced bot detection recovery system that automati
 - **Node.js** - Used by yt-dlp for YouTube downloads
 - **yt-dlp** (2026.12.6 or newer) - YouTube audio extraction
 - **Spotify API credentials** - Developer account required
-- **YouTube Music API** - Optional OAuth for playlist creation
+- **YouTube Music API** - Searching needs no login. Optional: `ytmusicapi browser --file headers_auth.json`
 
 ### Python Dependencies
 ```bash
@@ -333,16 +333,16 @@ This design prioritizes **cost efficiency** and **rate limit resilience** while 
 2. Get Client ID and Client Secret
 3. Create `.env` file:
    ```
-   SPOTIFY_CLIENT_ID=your_client_id
-   SPOTIFY_CLIENT_SECRET=your_client_secret
-   YOUTUBE_API_KEY=your_api_key_here  # Optional: for playlist creation
+   SPOTIPY_CLIENT_ID=your_client_id
+   SPOTIPY_CLIENT_SECRET=your_client_secret
+   SPOTIPY_REDIRECT_URI=http://127.0.0.1:8888/callback  # the same as in your Spotify app
    ```
 
-### 2. YouTube Music Setup (Optional)
-Required only for playlist creation:
+### 2. YouTube Setup (Optional)
+Required only for playlist creation; searching and downloading need no login:
 1. Enable YouTube Data API v3 
-2. Get API key or set up OAuth
-3. Configure in script or environment
+2. Create an OAuth client ID
+3. Add `YT_CLIENT_ID`, `YT_CLIENT_SECRET` and `YT_REDIRECT_URI` to `.env`
 
 ### 3. Directory Structure
 The application creates:

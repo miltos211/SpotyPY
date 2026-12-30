@@ -1,6 +1,5 @@
 """Finding a YouTube Music match for each Spotify track."""
 import json
-import subprocess
 from types import SimpleNamespace
 
 import pytest
@@ -240,11 +239,10 @@ class TestCommand:
         assert stop.value.code == code
 
 
-class TestLogin:
-    """Order: oauth.json, new login, headers_auth.json, no login"""
+class TestConnection:
     @pytest.fixture
     def login(self, monkeypatch):
-        state = SimpleNamespace(working=set(), tried=[], code=1, creates=False, error=None)
+        state = SimpleNamespace(working=set(), tried=[])
 
         def music(source=None):
             state.tried.append(source)
@@ -252,48 +250,24 @@ class TestLogin:
                 raise RuntimeError("denied")
             return FakeMusic()
 
-        def run(cmd, **kwargs):
-            state.tried.append("setup")
-            if state.error:
-                raise state.error
-            if state.creates:
-                open("oauth.json", "w").close()
-                state.working.add("oauth.json")
-            return SimpleNamespace(returncode=state.code, stdout="out", stderr="err")
-
         monkeypatch.setattr(search, "YTMusic", music)
-        monkeypatch.setattr(search.subprocess, "run", run)
         return state
 
-    def test_existing_login(self, login, tmp_path):
+    def test_no_login_needed(self, login, tmp_path):
+        """An old oauth.json is ignored: ytmusicapi can't use it without the app's own credentials"""
         (tmp_path / "oauth.json").touch()
-        login.working.add("oauth.json")
-        assert search.setup_ytmusic() and login.tried == ["oauth.json"]
-
-    def test_new_login(self, login):
-        login.code, login.creates = 0, True
-        assert search.setup_ytmusic() and login.tried == ["setup", "oauth.json"]
+        login.working.add(None)
+        assert search.setup_ytmusic() and login.tried == [None]
 
     def test_browser_headers(self, login, tmp_path):
-        (tmp_path / "oauth.json").touch()
         (tmp_path / "headers_auth.json").touch()
-        login.working.add("headers_auth.json")
-        assert search.setup_ytmusic() and login.tried == ["oauth.json", "setup", "headers_auth.json"]
+        login.working |= {None, "headers_auth.json"}
+        assert search.setup_ytmusic() and login.tried == ["headers_auth.json"]
 
-    @pytest.mark.parametrize("error", [None, subprocess.TimeoutExpired("x", 1)])
-    def test_without_login(self, login, error):
-        login.error = error
-        login.working.add(None)
-        assert search.setup_ytmusic() and login.tried == ["setup", None]
-
-    def test_without_login_after_a_crash(self, login):
-        login.error = OSError("x")
-        login.working.add(None)
-        assert search.setup_ytmusic()
-
-    def test_nothing_works(self, login, tmp_path):
-        login.code = 0
-        assert search.setup_ytmusic() is None
-        (tmp_path / "oauth.json").touch()
+    def test_old_browser_headers(self, login, tmp_path):
         (tmp_path / "headers_auth.json").touch()
+        login.working.add(None)
+        assert search.setup_ytmusic() and login.tried == ["headers_auth.json", None]
+
+    def test_unreachable(self, login):
         assert search.setup_ytmusic() is None

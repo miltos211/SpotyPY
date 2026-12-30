@@ -3,7 +3,6 @@ import os
 import re
 import json
 import time
-import subprocess
 import threading
 import argparse
 from pathlib import Path
@@ -12,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import List, Dict, Any, Optional
 
 try:
-    from ytmusicapi import YTMusic, OAuthCredentials
+    from ytmusicapi import YTMusic
 except ImportError:
     print("ERROR: ytmusicapi not found. Install with: pip install ytmusicapi")
     sys.exit(1)
@@ -32,6 +31,9 @@ print_lock = threading.Lock()
 # Rate limiting for YouTube Music API
 rate_limit_lock = threading.Lock()
 last_request_time = 0
+
+# Optional login, made with: ytmusicapi browser --file headers_auth.json
+HEADERS_FILE = "headers_auth.json"
 
 # Initialize logger
 logger = None
@@ -90,8 +92,7 @@ def rate_limited_request(func, *args, **kwargs):
             logger.error("YouTube Music API quota exceeded or rate limited")
             logger.warning("Consider increasing delays between requests")
         elif "auth" in error_msg.lower() or "401" in error_msg:
-            logger.error("YouTube Music authentication failed - oauth.json may need refresh")
-            logger.error("Try running OAuth setup again")
+            logger.error("YouTube Music authentication failed - the login in headers_auth.json may be too old")
         elif "timeout" in error_msg.lower():
             logger.warning(f"YouTube Music API timeout for {func_name} - network issue?")
         elif "403" in error_msg:
@@ -101,104 +102,29 @@ def rate_limited_request(func, *args, **kwargs):
             
         raise
 
-def setup_oauth() -> Optional[YTMusic]:
-    """Setup OAuth authentication for YouTube Music"""
-    oauth_file = "oauth.json"
-    
-    # Check if oauth.json already exists
-    if os.path.exists(oauth_file):
-        print(f"Found existing {oauth_file}, attempting to use it...")
+def setup_ytmusic() -> Optional[YTMusic]:
+    """
+    Connect to YouTube Music. Searching needs no login, but browser headers are used if they are there.
+
+    Returns None if YouTube Music can't be reached
+    """
+    if os.path.exists(HEADERS_FILE):
         try:
-            yt = YTMusic(oauth_file)
-            # Test the connection
+            yt = YTMusic(HEADERS_FILE)
             yt.get_home()
-            print("OAuth authentication successful.")
+            logger.info(f"Using the YouTube Music login in {HEADERS_FILE}")
             return yt
         except Exception as e:
-            print(f"Existing OAuth file failed: {e}")
-            print("Will create new OAuth credentials...")
-    
-    # Run ytmusicapi oauth command
-    print("\nRunning OAuth setup...")
-    print("This will open a browser window for YouTube Music authentication.")
-    
-    try:
-        # Run ytmusicapi oauth command
-        cmd = [sys.executable, "-m", "ytmusicapi", "oauth"]
-        logger.debug(f"Executing OAuth command: {' '.join(cmd)}")
-        
-        result = subprocess.run(cmd, cwd=os.getcwd(), timeout=300, 
-                               capture_output=True, text=True)
-        
-        # Always log ytmusicapi oauth output for debugging
-        if result.stdout.strip():
-            logger.debug(f"ytmusicapi oauth stdout: {result.stdout.strip()}")
-        if result.stderr.strip():
-            logger.debug(f"ytmusicapi oauth stderr: {result.stderr.strip()}")
-        
-        if result.returncode == 0:
-            logger.info("OAuth setup completed successfully")
-            print("OAuth setup completed.")
-            
-            # Check if oauth.json was created
-            if os.path.exists(oauth_file):
-                try:
-                    yt = YTMusic(oauth_file)
-                    yt.get_home()
-                    logger.info("OAuth authentication verified successfully")
-                    print("OAuth authentication verified.")
-                    return yt
-                except Exception as e:
-                    logger.error(f"OAuth verification failed: {e}")
-                    print(f"OAuth verification failed: {e}")
-            else:
-                logger.error("OAuth file not found after setup - setup may have failed")
-                print("OAuth file not found after setup.")
-        else:
-            logger.error(f"OAuth setup failed with return code {result.returncode}")
-            if result.stderr.strip():
-                logger.error(f"OAuth setup error details: {result.stderr.strip()}")
-            print("OAuth setup command failed.")
-            
-    except subprocess.TimeoutExpired:
-        logger.error("OAuth setup timed out after 5 minutes")
-        print("OAuth setup timed out. Please try again.")
-    except Exception as e:
-        logger.exception(f"Exception during OAuth setup: {str(e)}")
-        print(f"Failed to run OAuth setup: {e}")
-    
-    # Try browser headers as fallback
-    headers_file = "headers_auth.json"
-    if os.path.exists(headers_file):
-        print(f"\nFound {headers_file}, trying browser headers authentication...")
-        try:
-            yt = YTMusic(headers_file)
-            yt.get_home()
-            print("Browser headers authentication successful.")
-            return yt
-        except Exception as e:
-            print(f"Browser headers authentication failed: {e}")
-    
-    # Try unauthenticated access as last resort
-    print("\nTrying unauthenticated access (limited functionality)...")
+            logger.warning(f"The login in {HEADERS_FILE} doesn't work, searching without it: {e}")
+
     try:
         yt = YTMusic()
-        # Test with a simple search
-        test_results = yt.search("test", limit=1)
-        print("Unauthenticated access working.")
+        yt.search("test", limit=1)
+        logger.debug("Connected to YouTube Music without a login")
         return yt
     except Exception as e:
-        print(f"Unauthenticated access failed: {e}")
-        
-    print("\nManual setup required:")
-    print("1. Run: ytmusicapi oauth")
-    print("2. Or run: ytmusicapi browser")
-    print("3. Then re-run this script")
-    return None
-
-def setup_ytmusic() -> Optional[YTMusic]:
-    """Setup YouTube Music API client with OAuth"""
-    return setup_oauth()
+        logger.error(f"Can't reach YouTube Music: {e}")
+        return None
 
 def create_youtube_metadata(yt_result: Dict[str, Any]) -> Dict[str, Any]:
     """Convert ytmusicapi result to match original YouTube API format"""
