@@ -7,6 +7,7 @@ from contextlib import contextmanager
 
 from spotyt.audio.files import assign_filenames
 from spotyt.download.worker import add_tags_and_artwork, download_song, get_song_names
+from spotyt.errors import FileError
 from spotyt.log import get_logger
 from spotyt.store import get_download_state, save_tracks
 
@@ -55,7 +56,7 @@ def download_threaded(entries, output_dir, max_workers=3, json_path=None):
 
     def save_progress():
         if json_path:
-            save_tracks(entries, json_path)
+            _save(entries, json_path)
 
     logger.info(f"Processing {total} songs with {max_workers} concurrent download threads...")
     with download_pool(max_workers, shared_context, save_progress) as executor:
@@ -124,14 +125,23 @@ def _add_metadata(index, total, song):
         logger.error(f"⚠ [{index}/{total}] Metadata exception: {str(e)}")
     return "metadata_failed"
 
+def _save(entries, json_path):
+    """Returns False if it fails. That never stops the downloads"""
+    try:
+        save_tracks(entries, json_path)
+        return True
+    except FileError as e:
+        logger.error(str(e))
+        return False
+
 def _save_after_downloads(entries, json_path):
-    if save_tracks(entries, json_path):
+    if _save(entries, json_path):
         logger.info(f"JSON state saved after downloads: {len(entries)} entries")
     else:
         logger.warning("Failed to save JSON state after downloads")
 
 def _save_final_state(entries, json_path):
-    if not save_tracks(entries, json_path):
+    if not _save(entries, json_path):
         logger.error("Failed to save final JSON state")
         return
     logger.info(f"Final JSON state saved: {len(entries)} entries")
@@ -165,11 +175,11 @@ def download_sequential(entries, output_dir, json_path=None):
             failed += 1
 
         if json_path and result != "skipped":
-            save_tracks(entries, json_path)
+            _save(entries, json_path)
 
     # Skipped songs may have updated state too
     if json_path:
-        save_tracks(entries, json_path)
+        _save(entries, json_path)
 
     logger.debug(f"Download phase complete. Downloaded: {len(downloaded)}, Skipped: {skipped}, Failed: {failed}")
     logger.info(f"Starting metadata embedding...")

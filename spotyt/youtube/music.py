@@ -2,10 +2,11 @@
 import os
 import threading
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 from ytmusicapi import YTMusic
 
+from spotyt.errors import YouTubeError
 from spotyt.log import get_logger
 
 logger = get_logger("music")
@@ -17,11 +18,11 @@ last_request_time = 0
 # Optional login, made with: ytmusicapi browser --file headers_auth.json
 HEADERS_FILE = "headers_auth.json"
 
-def connect() -> Optional[YTMusic]:
+def connect_youtube_music() -> YTMusic:
     """
     Connect to YouTube Music. Searching needs no login, but browser headers are used if they are there.
 
-    Returns None if YouTube Music can't be reached
+    Raises YouTubeError if YouTube Music can't be reached
     """
     if os.path.exists(HEADERS_FILE):
         try:
@@ -38,8 +39,7 @@ def connect() -> Optional[YTMusic]:
         logger.debug("Connected to YouTube Music without a login")
         return yt
     except Exception as e:
-        logger.error(f"Can't reach YouTube Music: {e}")
-        return None
+        raise YouTubeError(f"Can't reach YouTube Music: {e}") from e
 
 def search_music(yt: YTMusic, query: str, max_results: int = 5) -> List[Dict[str, Any]]:
     """Search for songs, or for anything if there are none. Returns [] if the search fails"""

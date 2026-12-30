@@ -10,6 +10,7 @@ from tests.support.modules import load
 pool, store, worker = load("pool"), load("store"), load("worker")
 pytestmark = pytest.mark.usefixtures("logs")
 
+FileError = load("errors").FileError
 DATE = r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d"
 
 
@@ -69,7 +70,7 @@ class TestJson:
     def test_round_trip(self, tmp_path):
         data = [entry(1, name="Ζορμπάς")]
         path = tmp_path / "x.json"
-        assert store.save_tracks(data, str(path)) is True
+        store.save_tracks(data, str(path))
         assert store.load_tracks(str(path)) == data
         assert "Ζορμπάς" in path.read_text(encoding="utf-8")
         assert list(tmp_path.iterdir()) == [path], "no temporary files left"
@@ -77,16 +78,23 @@ class TestJson:
     def test_failed_save_keeps_the_old_file(self, tmp_path, monkeypatch):
         path = tmp_path / "x.json"
         path.write_text('["old"]')
-        assert store.save_tracks([object()], str(path)) is False
+        with pytest.raises(FileError, match="Failed to save"):
+            store.save_tracks([object()], str(path))
         monkeypatch.setattr(store.os, "replace", lambda *a: (_ for _ in ()).throw(OSError("full")))
-        assert store.save_tracks(["new"], str(path)) is False
+        with pytest.raises(FileError, match="full"):
+            store.save_tracks(["new"], str(path))
         assert path.read_text() == '["old"]'
 
     @pytest.mark.parametrize("content", [None, "{"])
     def test_bad_json(self, tmp_path, content):
         if content:
             (tmp_path / "x.json").write_text(content)
-        assert store.load_tracks("x.json") is None
+        with pytest.raises(FileError, match="Failed to load"):
+            store.load_tracks("x.json")
+
+    def test_creates_the_folder(self, tmp_path):
+        store.save_tracks([1], str(tmp_path / "new" / "x.json"))
+        assert store.load_tracks(str(tmp_path / "new" / "x.json")) == [1]
 
     def test_saving_while_threads_update(self, tmp_path):
         """A save must never see a half-updated song"""
@@ -102,7 +110,7 @@ class TestJson:
         [t.start() for t in threads]
         try:
             for _ in range(15):
-                assert store.save_tracks(data, str(tmp_path / "x.json"))
+                store.save_tracks(data, str(tmp_path / "x.json"))
                 for item in json.loads((tmp_path / "x.json").read_text()):
                     state = item["download_state"]
                     assert state["attempt_count"] == state["failure_count"] == len(state["delays_applied"])

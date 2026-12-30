@@ -1,23 +1,20 @@
 """Loading lists from Spotify page by page."""
 import spotipy
 
+from spotyt.errors import SpotifyError
 from spotyt.log import get_logger
 
 logger = get_logger("spotify_api")
 
-class SpotifyError(Exception):
-    """A request that failed. status: HTTP status, or 500 if Spotify couldn't be reached"""
-    def __init__(self, status, message):
-        super().__init__(message)
-        self.status = status
-
-def read_pages(request, *args, limit, what, hints=None):
+def read_items(request, *args, limit, what, convert, hints=None):
     """
-    Yields the items of each page. A page is only requested when it is needed.
+    Yields every item, converted. A page is only requested when it is needed.
 
     Args:
         request: Method of the Spotify client, called with args, limit and offset
+        limit: Items per page
         what: What the items are, for the log
+        convert: Called with each item. Items for which it returns None are left out
         hints: Extra explanation for some HTTP errors, {status: message}
     """
     offset = 0
@@ -25,16 +22,16 @@ def read_pages(request, *args, limit, what, hints=None):
         logger.debug(f"Spotify API call: {request.__name__}(limit={limit}, offset={offset})")
         try:
             page = request(*args, limit=limit, offset=offset)
-            items = page.get("items", [])
+            items = [convert(item) for item in page.get("items", [])]
             logger.debug(f"Spotify API success: got {len(items)} {what} (offset={offset})")
         except spotipy.SpotifyException as e:
             _log_api_error(e, hints or {})
-            raise SpotifyError(e.http_status, f"Spotify API: {e.reason}") from e
+            raise SpotifyError(f"Spotify API: {e.reason}", e.http_status) from e
         except Exception as e:
-            logger.error(f"Unexpected Spotify error: {type(e).__name__}: {e}")
-            raise SpotifyError(500, f"Unexpected error: {e}") from e
+            logger.debug("Exception details:", exc_info=True)
+            raise SpotifyError(f"Unexpected Spotify error: {type(e).__name__}: {e}") from e
 
-        yield items
+        yield from (item for item in items if item is not None)
         if not page.get("next"):
             return
         offset += limit

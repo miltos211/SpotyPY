@@ -7,7 +7,7 @@ import pytest
 from tests.support.data import FRESH_STATE, track
 from tests.support.modules import load
 
-matching, music, search = load("matching"), load("music"), load("search")
+matching, music, search, errors = load("matching"), load("music"), load("search"), load("errors")
 pytestmark = pytest.mark.usefixtures("logs")
 
 
@@ -174,7 +174,7 @@ class TestCommand:
 
     @pytest.fixture(autouse=True)
     def fake_music(self, monkeypatch):
-        monkeypatch.setattr(search, "connect", lambda: FakeMusic([hit()]))
+        monkeypatch.setattr(search, "connect_youtube_music", lambda: FakeMusic([hit()]))
 
     @pytest.mark.parametrize("threads", [0, 3])
     def test_writes_enriched_json(self, monkeypatch, source, tmp_path, capsys, threads):
@@ -203,7 +203,7 @@ class TestCommand:
         assert search.run_cli_mode(cli(monkeypatch, "-i", source, "-o", tmp_path)) is False
 
     def test_no_login(self, monkeypatch, source):
-        monkeypatch.setattr(search, "connect", lambda: None)
+        monkeypatch.setattr(search, "connect_youtube_music", lambda: (_ for _ in ()).throw(errors.YouTubeError("x")))
         assert search.run_cli_mode(cli(monkeypatch, "-i", source)) is False
 
     @pytest.mark.parametrize("choice", [["1", "2"], ["2"]])
@@ -256,17 +256,18 @@ class TestConnection:
         """An old oauth.json is ignored: ytmusicapi can't use it without the app's own credentials"""
         (tmp_path / "oauth.json").touch()
         login.working.add(None)
-        assert music.connect() and login.tried == [None]
+        assert music.connect_youtube_music() and login.tried == [None]
 
     def test_browser_headers(self, login, tmp_path):
         (tmp_path / "headers_auth.json").touch()
         login.working |= {None, "headers_auth.json"}
-        assert music.connect() and login.tried == ["headers_auth.json"]
+        assert music.connect_youtube_music() and login.tried == ["headers_auth.json"]
 
     def test_old_browser_headers(self, login, tmp_path):
         (tmp_path / "headers_auth.json").touch()
         login.working.add(None)
-        assert music.connect() and login.tried == ["headers_auth.json", None]
+        assert music.connect_youtube_music() and login.tried == ["headers_auth.json", None]
 
     def test_unreachable(self, login):
-        assert music.connect() is None
+        with pytest.raises(errors.YouTubeError, match="denied"):
+            music.connect_youtube_music()

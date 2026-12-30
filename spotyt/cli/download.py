@@ -3,10 +3,11 @@ import sys
 import os
 import time
 
-from spotyt.cli.common import add_common_arguments, validate_thread_count, create_standard_parser, COMMON_EPILOGS
+from spotyt.cli.common import add_common_arguments, validate_thread_count, create_standard_parser, describe_error, COMMON_EPILOGS
 from spotyt.cli.paths import validate_input_file, validate_directory
 from spotyt.download.pool import download_sequential, download_threaded
 from spotyt.download.ytdlp import ensure_output_dir
+from spotyt.errors import FileError
 from spotyt.store import load_tracks
 
 # Initialize logger
@@ -66,6 +67,28 @@ def parse_arguments():
     
     return parser.parse_args()
 
+def download_and_report(entries, output_dir, thread_count, json_path):
+    """Download the songs and print the summary. Returns the counts"""
+    start_time = time.time()
+    if thread_count == 0:
+        logger.info("Using sequential processing")
+        results = download_sequential(entries, output_dir, json_path=json_path)
+    else:
+        logger.info(f"Using threaded processing with {thread_count} workers")
+        logger.info(f"JSON state tracking enabled: {json_path}")
+        results = download_threaded(entries, output_dir, thread_count, json_path=json_path)
+    duration = time.time() - start_time
+
+    print(f"\n=== Summary ===")
+    print(f" Success: {results['success']}")
+    print(f" Failed: {results['failed']}")
+    print(f" Skipped: {results['skipped']}")
+    if results['metadata_failed'] > 0:
+        print(f" Metadata Failed: {results['metadata_failed']}")
+    print(f" Time: {duration:.2f} seconds")
+    logger.info(f"Processing completed in {duration:.2f}s - Success: {results['success']}, Failed: {results['failed']}, Skipped: {results['skipped']}")
+    return results
+
 def run_cli_mode(args):
     """Run in CLI mode with provided arguments"""
     logger.info("CLI Mode Started")
@@ -112,31 +135,7 @@ def run_cli_mode(args):
     
     logger.info(f"Processing {len(entries)} tracks...")
     
-    # Process tracks
-    start_time = time.time()
-    
-    if thread_count == 0:
-        logger.info("Using sequential processing")
-        results = download_sequential(entries, str(output_dir), json_path=str(input_path))
-    else:
-        logger.info(f"Using threaded processing with {thread_count} workers")
-        logger.info(f"JSON state tracking enabled: {str(input_path)}")
-        results = download_threaded(entries, str(output_dir), thread_count, json_path=str(input_path))
-    
-    end_time = time.time()
-    duration = end_time - start_time
-    
-    # Print results
-    print(f"\n=== Summary ===")
-    print(f" Success: {results['success']}")
-    print(f" Failed: {results['failed']}")
-    print(f" Skipped: {results['skipped']}")
-    if results['metadata_failed'] > 0:
-        print(f" Metadata Failed: {results['metadata_failed']}")
-    print(f" Time: {duration:.2f} seconds")
-    
-    logger.info(f"Processing completed in {duration:.2f}s - Success: {results['success']}, Failed: {results['failed']}, Skipped: {results['skipped']}")
-    
+    results = download_and_report(entries, str(output_dir), thread_count, str(input_path))
     return results['success'] > 0 or results['skipped'] > 0  # Success if any files processed
 
 def run_interactive_mode():
@@ -165,32 +164,17 @@ def run_interactive_mode():
             ensure_output_dir(artwork_tmp)
             logger.debug("Directories created/verified")
 
-            entries = load_tracks(json_path)
+            try:
+                entries = load_tracks(json_path)
+            except FileError as e:
+                logger.error(str(e))
+                continue
             if not entries:
                 logger.warning("No entries loaded, returning to menu")
                 continue
 
-            start_time = time.time()
-            
-            if choice == "1":  # Threaded
-                thread_count = prompt_thread_count()
-                logger.debug(f"Using {thread_count} threads")
-                logger.info(f"JSON state tracking enabled: {json_path}")
-                results = download_threaded(entries, output_dir, thread_count, json_path=json_path)
-            else:  # Sequential
-                results = download_sequential(entries, output_dir, json_path=json_path)
-
-            end_time = time.time()
-            duration = end_time - start_time
-            
-            logger.debug(f"All processing complete in {duration:.2f} seconds")
-            print(f"\n=== Summary ===")
-            print(f" Success: {results['success']}")
-            print(f" Failed: {results['failed']}")
-            print(f" Skipped: {results['skipped']}")
-            if results['metadata_failed'] > 0:
-                print(f" Metadata Failed: {results['metadata_failed']}")
-            print(f" Time: {duration:.2f} seconds")
+            thread_count = prompt_thread_count() if choice == "1" else 0
+            download_and_report(entries, output_dir, thread_count, json_path)
 
         elif choice == "0":
             logger.debug("User chose to exit")
@@ -234,7 +218,7 @@ def main():
         logger.info("Application interrupted by user")
         sys.exit(1)
     except Exception as e:
-        logger.error(f"Unexpected error: {e}")
+        logger.error(describe_error(e))
         sys.exit(1)
 
 if __name__ == "__main__":

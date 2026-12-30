@@ -2,12 +2,13 @@
 import sys
 import os
 
+from spotyt.errors import SpotytError
 from spotyt.store import load_tracks
 from spotyt.youtube.auth import connect_youtube
 from spotyt.youtube.playlists import add_videos, create_playlist, get_video_ids
 
 # Import CLI utilities for standardized argument parsing
-from spotyt.cli.common import create_standard_parser, add_common_arguments, COMMON_EPILOGS
+from spotyt.cli.common import create_standard_parser, add_common_arguments, describe_error, COMMON_EPILOGS
 
 # Initialize logger (will be configured in main())
 logger = None
@@ -78,26 +79,17 @@ def run_cli_mode(args):
         logger.error(f"Input file not found: {args.input}")
         return False
 
-    entries = load_tracks(args.input)
-    if entries is None:
-        return False
-
-    video_ids = get_video_ids(entries)
-    if not video_ids:
-        logger.error("No valid video IDs found in the file.")
-        return False
-    logger.info(f"Found {len(video_ids)} videos to add to playlist")
-
     try:
+        video_ids = get_video_ids(load_tracks(args.input))
+        if not video_ids:
+            logger.error("No valid video IDs found in the file.")
+            return False
+        logger.info(f"Found {len(video_ids)} videos to add to playlist")
+
         yt = connect_youtube()
-    except Exception as e:
-        logger.error(f"YouTube authentication failed: {e}")
-        return False
-
-    try:
         playlist_id = create_playlist(yt, args.title, args.privacy)
-    except Exception as e:
-        logger.error(f"Failed to create playlist: {e}")
+    except SpotytError as e:
+        logger.error(str(e))
         return False
     playlist_url = f"https://www.youtube.com/playlist?list={playlist_id}"
     logger.info(f"✓ Playlist created: {playlist_url}")
@@ -117,11 +109,7 @@ def run_interactive_mode():
     playlist_title = input("Enter playlist title: ").strip()
     privacy_status = prompt_privacy_status()
 
-    entries = load_tracks(input_path)
-    if entries is None:
-        return
-
-    video_ids = get_video_ids(entries)
+    video_ids = get_video_ids(load_tracks(input_path))
     if not video_ids:
         logger.error(" No valid video IDs found in the file.")
         return
@@ -169,7 +157,7 @@ def main():
         logger.info("Application interrupted by user")
         sys.exit(1)
     except Exception as e:
-        logger.error(f"Unexpected error: {e}")
+        logger.error(describe_error(e))
         sys.exit(1)
 
 if __name__ == "__main__":

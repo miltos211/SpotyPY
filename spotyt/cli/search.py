@@ -4,11 +4,12 @@ import os
 import time
 from typing import List, Dict, Any
 
-from spotyt.cli.common import add_common_arguments, validate_thread_count, create_standard_parser, COMMON_EPILOGS
+from spotyt.cli.common import add_common_arguments, validate_thread_count, create_standard_parser, describe_error, COMMON_EPILOGS
 from spotyt.cli.paths import validate_input_file, validate_output_file
+from spotyt.errors import SpotytError
 from spotyt.store import load_tracks, save_tracks
 from spotyt.youtube.matching import match_sequential, match_threaded
-from spotyt.youtube.music import connect
+from spotyt.youtube.music import connect_youtube_music
 
 # Initialize logger
 logger = None
@@ -67,14 +68,11 @@ def match_and_save(tracks, yt, thread_count, output_path):
         entries = match_threaded(tracks, yt, thread_count)
     duration = time.time() - start_time
 
-    if not save_tracks(entries, str(output_path)):
-        return False
-
+    save_tracks(entries, str(output_path))
     print_summary(entries)
     print(f"\nProcessing completed in {duration:.2f} seconds")
     print(f"Saved enriched data to: {output_path}")
     print(f"Ready for use with yt_FetchMK1.py!")
-    return True
 
 def get_output_path(args, input_path):
     """Returns None if the output file can't be written. Default: enriched_output.json next to the input"""
@@ -92,30 +90,28 @@ def run_cli_mode(args):
         logger.error(f"Invalid input file: {error}")
         return False
 
-    tracks = load_tracks(str(input_path))
-    if tracks is None:
-        return False
-    if len(tracks) == 0:
-        logger.error("No tracks found in the input file")
-        return False
-    logger.info(f"Loaded {len(tracks)} tracks from {input_path}")
+    try:
+        tracks = load_tracks(str(input_path))
+        if len(tracks) == 0:
+            logger.error("No tracks found in the input file")
+            return False
+        logger.info(f"Loaded {len(tracks)} tracks from {input_path}")
 
-    yt = connect()
-    if not yt:
-        return False
+        yt = connect_youtube_music()
+        output_path = get_output_path(args, input_path)
+        if not output_path:
+            return False
 
-    output_path = get_output_path(args, input_path)
-    if not output_path:
-        return False
+        is_valid, error = validate_thread_count(args.threads, max_threads=8)
+        if not is_valid:
+            print(f"ERROR: {error}")
+            return False
 
-    is_valid, error = validate_thread_count(args.threads, max_threads=8)
-    if not is_valid:
-        print(f"ERROR: {error}")
-        return False
-
-    how = f"with {args.threads} threads" if args.threads else "sequentially"
-    print(f"Starting YouTube Music enrichment for {len(tracks)} tracks {how}...")
-    if not match_and_save(tracks, yt, args.threads, output_path):
+        how = f"with {args.threads} threads" if args.threads else "sequentially"
+        print(f"Starting YouTube Music enrichment for {len(tracks)} tracks {how}...")
+        match_and_save(tracks, yt, args.threads, output_path)
+    except SpotytError as e:
+        logger.error(str(e))
         return False
     logger.info(f"Successfully saved {len(tracks)} enriched tracks to {output_path}")
     return True
@@ -138,22 +134,21 @@ def run_interactive_mode():
             print("ERROR: File not found.")
             continue
 
-        tracks = load_tracks(filepath)
-        if tracks is None:
-            continue
-        if len(tracks) == 0:
-            print("ERROR: No tracks found in the input.")
-            continue
-        print(f"Loaded {len(tracks)} tracks from {filepath}")
+        try:
+            tracks = load_tracks(filepath)
+            if len(tracks) == 0:
+                print("ERROR: No tracks found in the input.")
+                continue
+            print(f"Loaded {len(tracks)} tracks from {filepath}")
 
-        yt = connect()
-        if not yt:
+            yt = connect_youtube_music()
+            thread_count = prompt_thread_count() if choice == "1" else 0
+            how = f"with {thread_count} threads" if thread_count else "sequentially"
+            print(f"\nStarting YouTube Music enrichment for {len(tracks)} tracks {how}...\n")
+            match_and_save(tracks, yt, thread_count, os.path.join(os.path.dirname(filepath), "enriched_output.json"))
+        except SpotytError as e:
+            logger.error(str(e))
             continue
-
-        thread_count = prompt_thread_count() if choice == "1" else 0
-        how = f"with {thread_count} threads" if thread_count else "sequentially"
-        print(f"\nStarting YouTube Music enrichment for {len(tracks)} tracks {how}...\n")
-        match_and_save(tracks, yt, thread_count, os.path.join(os.path.dirname(filepath), "enriched_output.json"))
 
         another = input("\nProcess another file? (y/n): ").strip().lower()
         if another not in ['y', 'yes']:
@@ -188,7 +183,7 @@ def main():
         logger.info("Application interrupted by user")
         sys.exit(1)
     except Exception as e:
-        logger.error(f"Unexpected error: {e}")
+        logger.error(describe_error(e))
         sys.exit(1)
 
 if __name__ == "__main__":

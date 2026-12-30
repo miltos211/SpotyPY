@@ -7,6 +7,7 @@ from google.auth.transport.requests import Request
 from googleapiclient.discovery import build
 
 # Import proper logging system
+from spotyt.errors import LoginError, YouTubeError
 from spotyt.log import get_logger
 
 # Initialize logger for this module
@@ -23,7 +24,8 @@ def is_usable(creds):
     return bool(creds and creds.valid)
 
 def connect_youtube():
-    """Returns a YouTube API client. Uses the saved login if there is one, otherwise opens the browser"""
+    """Returns a YouTube API client. Uses the saved login if there is one, otherwise opens the browser.
+    Raises LoginError or YouTubeError"""
     logger.debug("Initializing YouTube Data API client")
     creds = _load_token()
     if not is_usable(creds):
@@ -38,8 +40,7 @@ def connect_youtube():
         logger.info("YouTube Data API client created successfully")
         return client
     except Exception as e:
-        logger.error(f"Failed to create YouTube API client: {type(e).__name__}: {e}")
-        raise
+        raise YouTubeError(f"Failed to create YouTube API client: {type(e).__name__}: {e}") from e
 
 def _load_token():
     """Returns None if there is no saved login"""
@@ -81,15 +82,13 @@ def _login():
         logger.info("YouTube OAuth authentication completed successfully")
         return creds
     except Exception as e:
-        logger.error(f"YouTube OAuth flow failed: {type(e).__name__}: {e}")
-        raise
+        raise LoginError(f"YouTube login failed: {type(e).__name__}: {e}") from e
 
 def _get_client_config():
     settings = {name: os.getenv(name) for name in ["YT_CLIENT_ID", "YT_CLIENT_SECRET", "YT_REDIRECT_URI"]}
     missing = ", ".join(name for name, value in settings.items() if not value)
     if missing:
-        logger.error(f"Missing YouTube OAuth environment variables: {missing}")
-        raise ValueError(f"Missing required YouTube OAuth config: {missing}")
+        raise LoginError(f"Missing YouTube settings in .env: {missing}")
 
     logger.debug("Creating YouTube OAuth flow configuration")
     return {

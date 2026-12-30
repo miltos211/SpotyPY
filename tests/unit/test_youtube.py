@@ -6,7 +6,7 @@ import pytest
 
 from tests.support.modules import ROOT, load
 
-auth = load("youtube_auth")
+auth, errors = load("youtube_auth"), load("errors")
 
 
 class Credentials:
@@ -74,17 +74,17 @@ def test_corrupt_token_means_new_login(google):
 
 def test_missing_settings_are_named(google, monkeypatch):
     monkeypatch.delenv("YT_CLIENT_SECRET")
-    with pytest.raises(ValueError, match="YT_CLIENT_SECRET"):
+    with pytest.raises(errors.LoginError, match="YT_CLIENT_SECRET"):
         auth.connect_youtube()
 
 
 def test_login_and_client_failures_are_raised(google, monkeypatch):
     monkeypatch.setattr(auth, "build", lambda *a, **k: 1 / 0)
-    with pytest.raises(ZeroDivisionError):
+    with pytest.raises(errors.YouTubeError):
         auth.connect_youtube()
     google.token.unlink()
     monkeypatch.setattr(auth.InstalledAppFlow, "run_local_server", lambda self, port: 1 / 0)
-    with pytest.raises(ZeroDivisionError):
+    with pytest.raises(errors.LoginError):
         auth.connect_youtube()
 
 

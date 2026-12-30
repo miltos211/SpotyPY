@@ -4,6 +4,7 @@ import spotipy
 from spotipy.oauth2 import SpotifyOAuth
 
 # Import proper logging system
+from spotyt.errors import LoginError
 from spotyt.log import get_logger
 
 # Initialize logger for this module
@@ -34,5 +35,4 @@ def connect_spotify():
         logger.info("Spotify authentication successful")
         return sp
     except Exception as e:
-        logger.error(f"Spotify authentication failed: {type(e).__name__}: {e}")
-        raise
+        raise LoginError(f"Spotify authentication failed: {type(e).__name__}: {e}") from e

@@ -1,12 +1,14 @@
 """The export command: arguments and menu."""
 import sys
 
-from spotyt.cli.common import create_standard_parser, COMMON_EPILOGS
+from spotyt.cli.common import create_standard_parser, describe_error, COMMON_EPILOGS
 from spotyt.cli.paths import validate_output_file
+from spotyt.errors import SpotytError
 from spotyt.spotify.auth import connect_spotify
 from spotyt.spotify.playlists import find_playlist, get_playlists
 from spotyt.spotify.tracks import get_liked_songs, get_playlist_tracks, liked_songs_path
 from spotyt.spotify.utils import extract_playlist_id
+from spotyt.store import save_tracks
 
 # Initialize logger
 logger = None
@@ -55,24 +57,6 @@ def parse_arguments():
     
     return parser.parse_args()
 
-def try_to_connect():
-    """Returns None if the login fails"""
-    try:
-        return connect_spotify()
-    except Exception as e:
-        logger.error(f"Failed to authenticate with Spotify: {e}")
-        return None
-
-def fetch_playlists(sp):
-    """Returns None if Spotify can't be read"""
-    logger.debug("Fetching user playlists")
-    result = get_playlists(sp)
-    if result["status"] != 200:
-        logger.error(f"Failed to fetch playlists: {result['error']}")
-        return None
-    logger.debug(f"Found {result['count']} playlists")
-    return result["playlists"]
-
 def show_playlists(playlists):
     logger.info(f"You have {len(playlists)} playlists:\n")
     for i, pl in enumerate(playlists, 1):
@@ -93,21 +77,15 @@ def get_liked_songs_path():
     return json_path
 
 def export_playlist(sp, playlist_id, output_path):
-    result = get_playlist_tracks(sp, playlist_id, export_path=str(output_path))
-    if result["status"] != 200:
-        logger.error(f"Failed to export: {result['error']}")
-        return False
-    logger.success(f"Exported {len(result['tracks'])} tracks to {output_path}")
-    return True
+    tracks = get_playlist_tracks(sp, playlist_id)
+    save_tracks(tracks, str(output_path))
+    logger.success(f"Exported {len(tracks)} tracks to {output_path}")
 
-def export_liked_songs(sp, output_path, test_limit):
-    result = get_liked_songs(sp, export_path=str(output_path), test_limit=test_limit)
-    if result["status"] != 200:
-        logger.error(f"Failed to export liked songs: {result['error']}")
-        return False
-    limited = " (test limited)" if test_limit else ""
-    logger.success(f"Exported {len(result['tracks'])} liked songs{limited} to {output_path}")
-    return True
+def export_liked_songs(sp, output_path, limit):
+    tracks = get_liked_songs(sp, limit=limit)
+    save_tracks(tracks, str(output_path))
+    limited = " (test limited)" if limit else ""
+    logger.success(f"Exported {len(tracks)} liked songs{limited} to {output_path}")
 
 def get_playlist_id(args, playlists):
     """The playlist chosen in the arguments. Returns None if there is none"""
@@ -134,35 +112,39 @@ def get_playlist_id(args, playlists):
 def run_cli_mode(args):
     """Run in CLI mode with provided arguments"""
     logger.info("Starting CLI mode")
-    sp = try_to_connect()
-    if not sp:
-        return False
-    playlists = fetch_playlists(sp)
-    if playlists is None:
+    try:
+        sp = connect_spotify()
+        playlists = get_playlists(sp)
+        if args.list:
+            logger.info(f"Listing {len(playlists)} playlists")
+            show_playlists(playlists)
+            return True
+        return export(sp, args, playlists)
+    except SpotytError as e:
+        logger.error(str(e))
         return False
 
-    if args.list:
-        logger.info(f"Listing {len(playlists)} playlists")
-        show_playlists(playlists)
-        return True
-
+def export(sp, args, playlists):
+    """Export what the arguments ask for. Returns False if they are wrong"""
     if args.liked_songs:
         logger.info("Exporting liked songs")
         output_path = check_output_path(args.output) if args.output else get_liked_songs_path()
-        return bool(output_path) and export_liked_songs(sp, output_path, args.test_limit)
+        if not output_path:
+            return False
+        export_liked_songs(sp, output_path, args.test_limit)
+        return True
 
     if not args.output:
         logger.error("Output file (-o/--output) is required for export")
         return False
     output_path = check_output_path(args.output)
-    if not output_path:
-        return False
-    playlist_id = get_playlist_id(args, playlists)
+    playlist_id = output_path and get_playlist_id(args, playlists)
     if not playlist_id:
         return False
 
     logger.info(f"Exporting playlist to {output_path}")
-    return export_playlist(sp, playlist_id, output_path)
+    export_playlist(sp, playlist_id, output_path)
+    return True
 
 def ask_for_playlist(sp, playlists):
     """Menu option 2"""
@@ -194,8 +176,10 @@ def ask_for_liked_songs(sp):
 def run_interactive_mode():
     """Run in interactive menu mode"""
     logger.info("Starting interactive mode")
-    sp = try_to_connect()
-    if not sp:
+    try:
+        sp = connect_spotify()
+    except SpotytError as e:
+        logger.error(str(e))
         return
 
     playlists = None
@@ -203,23 +187,23 @@ def run_interactive_mode():
         print_menu()
         choice = input("Choose an option: ").strip()
         logger.debug(f"User selected option: {choice}")
-
-        if choice == "1":
-            fetched = fetch_playlists(sp)
-            if fetched is not None:
-                playlists = fetched
+        try:
+            if choice == "1":
+                playlists = get_playlists(sp)
                 show_playlists(playlists)
-        elif choice == "2":
-            ask_for_playlist(sp, playlists)
-        elif choice == "3":
-            ask_for_liked_songs(sp)
-        elif choice == "0":
-            logger.info("User chose to exit")
-            print(" Goodbye!")
-            break
-        else:
-            logger.debug(f"Invalid option selected: {choice}")
-            print(" Invalid option. Try again.")
+            elif choice == "2":
+                ask_for_playlist(sp, playlists)
+            elif choice == "3":
+                ask_for_liked_songs(sp)
+            elif choice == "0":
+                logger.info("User chose to exit")
+                print(" Goodbye!")
+                break
+            else:
+                logger.debug(f"Invalid option selected: {choice}")
+                print(" Invalid option. Try again.")
+        except SpotytError as e:
+            logger.error(str(e))
 
 def main():
     global logger
@@ -250,7 +234,7 @@ def main():
         logger.info("Application interrupted by user")
         sys.exit(1)
     except Exception as e:
-        logger.error(f"Unexpected error: {e}")
+        logger.error(describe_error(e))
         sys.exit(1)
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@ import os
 import threading
 import time
 
+from spotyt.errors import FileError
 from spotyt.log import get_logger
 
 logger = get_logger("store")
@@ -12,6 +13,7 @@ logger = get_logger("store")
 state_lock = threading.RLock()
 
 def load_tracks(path):
+    """Raises FileError"""
     logger.debug(f"Loading JSON from: {path}")
     try:
         with open(path, "r", encoding="utf-8") as f:
@@ -19,24 +21,22 @@ def load_tracks(path):
         logger.debug(f"Successfully loaded JSON with {len(data)} entries")
         return data
     except Exception as e:
-        logger.error(f"Failed to load JSON: {e}")
-        return None
+        raise FileError(f"Failed to load JSON: {e}") from e
 
 def save_tracks(data, path):
-    """Save download state. Writes a temp file first, so an interruption can't corrupt the JSON"""
+    """Writes a temp file first, so an interruption can't corrupt the JSON. Raises FileError"""
     logger.debug(f"Saving JSON to: {path}")
     temp_path = f"{path}.tmp"
     try:
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         with state_lock:
             content = json.dumps(data, indent=2, ensure_ascii=False)
         with open(temp_path, "w", encoding="utf-8") as f:
             f.write(content)
         os.replace(temp_path, path)
         logger.debug(f"Successfully saved JSON with {len(data)} entries")
-        return True
     except Exception as e:
-        logger.error(f"Failed to save JSON: {e}")
-        return False
+        raise FileError(f"Failed to save JSON: {e}") from e
 
 def get_download_state(entry):
     """Initialize download_state if it doesn't exist"""

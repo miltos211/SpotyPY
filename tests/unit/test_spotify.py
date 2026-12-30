@@ -1,5 +1,4 @@
 """Reading playlists and tracks from Spotify."""
-import json
 import re
 
 import pytest
@@ -11,6 +10,7 @@ from tests.support.modules import load
 tracks = load("spotify_tracks")
 playlists = load("spotify_playlists")
 auth = load("spotify_auth")
+SpotifyError, LoginError = load("errors").SpotifyError, load("errors").LoginError
 ID = "37i9dQZF1DXcBWIGoYBM5M"
 
 
@@ -66,82 +66,64 @@ def getter(request):
     return GETTERS[request.param]
 
 
-def content(result):
-    return result.get("tracks", result.get("playlists"))
-
-
 def test_reads_every_page(getter):
     get, page, make = getter
     sp = FakeSpotify([make(n) for n in range(page * 2 + 5)])
     result = get(sp)
-    assert result["status"] == 200 and len(content(result)) == page * 2 + 5
+    assert len(result) == page * 2 + 5
     assert sp.calls == [(page, 0), (page, page), (page, page * 2)]
 
 
 def test_empty_library(getter):
-    assert content(getter[0](FakeSpotify())) == []
+    assert getter[0](FakeSpotify()) == []
 
 
 @pytest.mark.parametrize("status", [401, 403, 404, 429, 500])
 def test_api_errors(getter, status):
-    result = getter[0](FakeSpotify(failure=error(status)))
-    assert result == {"status": status, "error": "Spotify API: nope"}
+    with pytest.raises(SpotifyError, match="Spotify API: nope") as failure:
+        getter[0](FakeSpotify(failure=error(status)))
+    assert failure.value.status == status
 
 
-def test_error_on_a_later_page_returns_no_partial_list(getter):
+def test_error_on_a_later_page_gives_no_partial_list(getter):
     get, page, make = getter
-    result = get(FakeSpotify([make(n) for n in range(page * 2)], failure=error(500), fail_at=1))
-    assert result["status"] == 500 and content(result) is None
+    with pytest.raises(SpotifyError):
+        get(FakeSpotify([make(n) for n in range(page * 2)], failure=error(500), fail_at=1))
 
 
 def test_unexpected_errors(getter):
-    assert getter[0](FakeSpotify(failure=OSError("offline")))["status"] == 500
-    assert getter[0](FakeSpotify([42]))["status"] == 400
-
-
-@pytest.mark.parametrize("source", ["playlist", "liked"])
-def test_writes_json(source, tmp_path):
-    get, _, make = GETTERS[source]
-    target = tmp_path / "new" / "export.json"
-    result = get(FakeSpotify([make(1)]), export_path=str(target))
-    assert json.loads(target.read_text(encoding="utf-8")) == content(result)
-
-
-@pytest.mark.parametrize("source", ["playlist", "liked"])
-def test_unwritable_export(source, tmp_path):
-    assert "Failed to export" in GETTERS[source][0](FakeSpotify(), export_path=str(tmp_path))["error"]
+    for sp in [FakeSpotify(failure=OSError("offline")), FakeSpotify([42])]:
+        with pytest.raises(SpotifyError) as failure:
+            getter[0](sp)
+        assert failure.value.status is None
 
 
 @pytest.mark.parametrize("source", ["playlist", "liked"])
 def test_track_format(source):
     """Every later step depends on these exact fields"""
     result = GETTERS[source][0](FakeSpotify([spotify_item(3, artists=[{"name": "A"}, {"name": "B"}])]))
-    assert result["tracks"] == [track(3, artists=["A", "B"])]
+    assert result == [track(3, artists=["A", "B"])]
 
 
 @pytest.mark.parametrize("source", ["playlist", "liked"])
 def test_removed_songs_are_dropped(source):
-    assert len(GETTERS[source][0](FakeSpotify([{"track": None}, spotify_item(1), {}]))["tracks"]) == 1
-
-
-def test_unicode_is_readable_in_the_file(tmp_path):
-    tracks.get_playlist_tracks(FakeSpotify([spotify_item(1, name="Ζορμπάς")]), ID, export_path=str(tmp_path / "x.json"))
-    assert "Ζορμπάς" in (tmp_path / "x.json").read_text(encoding="utf-8")
+    assert len(GETTERS[source][0](FakeSpotify([{"track": None}, spotify_item(1), {}]))) == 1
 
 
 def test_invalid_playlist():
-    assert tracks.get_playlist_tracks(FakeSpotify(), "nope") == {"status": 400, "error": "Invalid playlist input"}
+    with pytest.raises(SpotifyError, match="Invalid playlist"):
+        tracks.get_playlist_tracks(FakeSpotify(), "nope")
 
 
 def test_playlist_format():
-    assert playlists.get_playlists(FakeSpotify([playlist(2)])) == {"status": 200, "count": 1, "playlists": [{
-        "name": "List 2", "id": "id2", "tracks": 2, "public": True, "url": "url2", "owner": "Me", "snapshot_id": "s"}]}
+    assert playlists.get_playlists(FakeSpotify([playlist(2)])) == [{
+        "name": "List 2", "id": "id2", "tracks": 2, "public": True, "url": "url2", "owner": "Me", "snapshot_id": "s"}]
 
 
 @pytest.mark.parametrize("limit, pages", [(3, 1), (50, 1), (51, 2), (500, 3)])
-def test_liked_songs_test_limit(limit, pages):
+def test_liked_songs_limit(limit, pages):
     sp = FakeSpotify([spotify_item(n) for n in range(120)])
-    assert len(tracks.get_liked_songs(sp, test_limit=limit)["tracks"]) == min(limit, 120)
+    assert len(tracks.get_liked_songs(sp, limit=limit)) == min(limit, 120)
     assert len(sp.calls) == pages
 
 
@@ -160,5 +142,5 @@ class TestAuth:
 
     def test_client_failure_is_raised(self, monkeypatch):
         monkeypatch.setattr(auth, "SpotifyOAuth", lambda scope: 1 / 0)
-        with pytest.raises(ZeroDivisionError):
+        with pytest.raises(LoginError):
             auth.connect_spotify()

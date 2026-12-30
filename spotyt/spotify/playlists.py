@@ -1,27 +1,18 @@
 """The user's playlists."""
 from spotyt.log import get_logger
-from spotyt.spotify.api import SpotifyError, read_pages
+from spotyt.spotify.api import read_items
 from spotyt.spotify.utils import extract_playlist_id
 
 logger = get_logger("spotify_playlists")
 
 def get_playlists(sp):
-    """
-    Retrieves all playlists for the current user.
-    Returns { status: 200, count: X, playlists: [...] } or { status: 400, error: ... }
-    """
-    try:
-        logger.debug("Fetching user playlists from Spotify")
-        pages = read_pages(sp.current_user_playlists, limit=50, what="playlists",
-                           hints={401: "Spotify authentication failed - token may be expired"})
-        playlists = [_to_playlist(item) for items in pages for item in items]
-        logger.info(f"Successfully fetched {len(playlists)} playlists from Spotify")
-        return {"status": 200, "count": len(playlists), "playlists": playlists}
-    except SpotifyError as e:
-        return {"status": e.status, "error": str(e)}
-    except Exception as e:
-        logger.exception(f"Unexpected error in get_playlists: {e}")
-        return {"status": 400, "error": str(e)}
+    """All playlists of the user. Raises SpotifyError"""
+    logger.debug("Fetching user playlists from Spotify")
+    playlists = list(read_items(
+        sp.current_user_playlists, limit=50, what="playlists", convert=_to_playlist,
+        hints={401: "Spotify authentication failed - token may be expired"}))
+    logger.info(f"Successfully fetched {len(playlists)} playlists from Spotify")
+    return playlists
 
 def _to_playlist(item):
     return {

@@ -4,6 +4,8 @@ Reduces code duplication across scripts.
 """
 import argparse
 
+from spotyt.errors import SpotytError
+
 def add_common_arguments(parser: argparse.ArgumentParser, script_type: str = "general"):
     """
     Add common CLI arguments that are shared across scripts.
@@ -33,6 +35,10 @@ def add_common_arguments(parser: argparse.ArgumentParser, script_type: str = "ge
     if script_type in ["threaded", "io"]:
         parser.add_argument('-t', '--threads', type=int, default=0,
                             help='Number of concurrent threads (0=sequential, default: 0)')
+
+def describe_error(error: Exception) -> str:
+    """The message to show when a command stops"""
+    return str(error) if isinstance(error, SpotytError) else f"Unexpected error: {error}"
 
 def validate_thread_count(thread_count: int, max_threads: int = 8) -> tuple[bool, str]:
     """

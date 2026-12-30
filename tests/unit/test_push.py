@@ -133,7 +133,7 @@ def test_bad_input(monkeypatch, tmp_path, youtube, content):
 
 
 def test_login_failure(monkeypatch, enriched):
-    monkeypatch.setattr(push, "connect_youtube", lambda: 1 / 0)
+    monkeypatch.setattr(push, "connect_youtube", lambda: (_ for _ in ()).throw(load("errors").LoginError("x")))
     assert run(monkeypatch, "-i", enriched, "-t", "Mine") is False
 
 

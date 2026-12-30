@@ -1,14 +1,13 @@
 """Creating playlists on the user's YouTube account."""
 from googleapiclient.errors import HttpError
 
+from spotyt.errors import QuotaExceeded, YouTubeError
 from spotyt.log import get_logger
 
 logger = get_logger("youtube_playlists")
 
-class QuotaExceeded(Exception):
-    """YouTube accepts nothing more today"""
-
 def create_playlist(youtube, title, privacy):
+    """Returns the ID of the new playlist. Raises YouTubeError"""
     logger.debug(f"YouTube API call: playlists().insert(title='{title}', privacy='{privacy}')")
     try:
         request = youtube.playlists().insert(
@@ -40,6 +39,7 @@ def create_playlist(youtube, title, privacy):
             if 'quotaExceeded' in error_content:
                 logger.error("YouTube API quota exceeded - daily limit reached")
                 logger.error("Wait 24 hours or increase quota limits in Google Cloud Console")
+                raise QuotaExceeded("YouTube playlist creation failed: daily quota reached") from e
             elif 'insufficientPermissions' in error_content:
                 logger.error("Insufficient YouTube permissions - check OAuth scopes")
             else:
@@ -49,11 +49,10 @@ def create_playlist(youtube, title, privacy):
         elif e.resp.status == 429:
             logger.warning("YouTube API rate limited - too many requests per second")
         
-        raise Exception(f"YouTube playlist creation failed: HTTP {e.resp.status}") from e
+        raise YouTubeError(f"YouTube playlist creation failed: HTTP {e.resp.status}") from e
         
     except Exception as e:
-        logger.error(f"Unexpected error creating YouTube playlist: {type(e).__name__}: {e}")
-        raise
+        raise YouTubeError(f"Unexpected error creating YouTube playlist: {type(e).__name__}: {e}") from e
 
 def add_video(youtube, playlist_id, video_id):
     """Returns None if YouTube rejects the video. Raises QuotaExceeded if every other video would fail too"""
@@ -86,7 +85,7 @@ def add_video(youtube, playlist_id, video_id):
         if e.resp.status == 403:
             if 'quotaExceeded' in error_content:
                 logger.error("YouTube API quota exceeded while adding videos")
-                raise QuotaExceeded() from e
+                raise QuotaExceeded("YouTube API quota exceeded") from e
             elif 'videoNotFound' in error_content:
                 logger.warning(f"Video {video_id} not found or unavailable on YouTube")
             elif 'playlistItemsNotAccessible' in error_content:

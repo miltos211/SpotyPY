@@ -37,6 +37,7 @@ MODULES = {
     "paths": "spotyt.cli.paths",
     "cli": "spotyt.cli.common",
     "log": "spotyt.log",
+    "errors": "spotyt.errors",
     # Tools
     "json_sync": "tools.json_sync",
     "json_sync_batch": "tools.json_sync_batch",

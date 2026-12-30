@@ -9,9 +9,14 @@ from tests.unit.test_spotify import ID, FakeSpotify, playlist
 
 exporter = load("exporter")
 playlists = load("spotify_playlists")
+errors = load("errors")
 pytestmark = pytest.mark.usefixtures("logs")
 
 LISTS = [{"name": "Rock Classics", "id": "a" * 22}, {"name": "Jazz", "id": "b" * 22}]
+
+
+def fail(*args, **kwargs):
+    raise errors.SpotifyError("x", 500)
 
 
 @pytest.fixture
@@ -77,11 +82,11 @@ def test_liked_songs(monkeypatch, spotify, tmp_path):
 
 
 def test_spotify_failures(monkeypatch, spotify):
-    monkeypatch.setattr(exporter, "get_liked_songs", lambda *a, **k: {"status": 500, "error": "x"})
+    monkeypatch.setattr(exporter, "get_liked_songs", fail)
     assert run(monkeypatch, "--liked-songs") is False
-    monkeypatch.setattr(exporter, "get_playlists", lambda sp: {"status": 500, "error": "x"})
+    monkeypatch.setattr(exporter, "get_playlists", fail)
     assert run(monkeypatch, "-l") is False
-    monkeypatch.setattr(exporter, "connect_spotify", lambda: 1 / 0)
+    monkeypatch.setattr(exporter, "connect_spotify", fail)
     assert run(monkeypatch, "-l") is False
     exporter.run_interactive_mode()
 
@@ -95,15 +100,14 @@ def test_menu(spotify, tmp_path, answers, logs):
 
 @pytest.mark.parametrize("step", ["playlist", "liked"])
 def test_menu_survives_a_failed_export(monkeypatch, spotify, answers, step):
-    failed = lambda *a, **k: {"status": 500, "error": "x"}
-    monkeypatch.setattr(exporter, "get_liked_songs", failed)
-    monkeypatch.setattr(exporter, "get_playlist_tracks", failed)
+    monkeypatch.setattr(exporter, "get_liked_songs", fail)
+    monkeypatch.setattr(exporter, "get_playlist_tracks", fail)
     answers(*(["1", "2", "1", "x.json", "0"] if step == "playlist" else ["3", "", "0"]))
     exporter.run_interactive_mode()
 
 
 def test_menu_survives_a_failed_list(monkeypatch, spotify, answers):
-    monkeypatch.setattr(exporter, "get_playlists", lambda sp: {"status": 500, "error": "x"})
+    monkeypatch.setattr(exporter, "get_playlists", fail)
     answers("1", "0")
     exporter.run_interactive_mode()
 
@@ -117,7 +121,7 @@ def test_main(monkeypatch, spotify, answers):
     assert code("-l", "-q") == 0
     assert code("-p", "nothing", "-o", "x.json") == 1
     for error in (KeyboardInterrupt, RuntimeError):
-        def fail():
+        def stop_with(error=error):
             raise error
-        monkeypatch.setattr(exporter, "run_interactive_mode", fail)
+        monkeypatch.setattr(exporter, "run_interactive_mode", stop_with)
         assert code() == 1
