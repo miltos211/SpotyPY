@@ -1,7 +1,10 @@
 """Reading playlists and tracks from Spotify."""
+import json
 import re
+from types import SimpleNamespace
 
 import pytest
+import requests
 import spotipy
 
 from tests.support.data import spotify_item, track
@@ -133,14 +136,47 @@ def test_liked_songs_path():
 
 
 class TestAuth:
-    def test_client_uses_all_scopes(self, monkeypatch):
-        seen = {}
-        monkeypatch.setattr(auth, "SpotifyOAuth", lambda scope: seen.update(scope=scope) or "manager")
-        monkeypatch.setattr(auth.spotipy, "Spotify", lambda auth_manager: ("client", auth_manager))
-        assert auth.connect_spotify() == ("client", "manager")
-        assert {"playlist-read-private", "user-library-read"} <= set(seen["scope"].split())
+    @pytest.fixture
+    def login(self, monkeypatch, tmp_path):
+        """A saved login that is too old. login.reply: Spotify's answer when it is renewed"""
+        state = SimpleNamespace(reply={"access_token": "new", "expires_in": 3600}, code=200, requests=[], cache=tmp_path / ".cache")
+        state.cache.write_text(json.dumps({"access_token": "old", "refresh_token": "r", "expires_at": 1, "scope": auth.SCOPE}))
 
-    def test_client_failure_is_raised(self, monkeypatch):
-        monkeypatch.setattr(auth, "SpotifyOAuth", lambda scope: 1 / 0)
-        with pytest.raises(LoginError):
+        def post(session, url, data, **kwargs):
+            state.requests.append(data["grant_type"])
+            response = requests.Response()
+            first = data["grant_type"] == "refresh_token"
+            response.status_code = state.code if first else 200
+            response._content = json.dumps(state.reply if first else {
+                "access_token": "browser", "refresh_token": "r2", "expires_in": 3600}).encode()
+            return response
+
+        monkeypatch.setattr(requests.Session, "post", post)
+        monkeypatch.setattr(auth.SpotifyOAuth, "get_auth_response", lambda self: "code")
+        state.saved = lambda: json.loads(state.cache.read_text())["access_token"]
+        return state
+
+    def test_asks_for_all_scopes(self):
+        assert auth.connect_spotify().auth_manager.scope == auth.SCOPE
+        assert {"playlist-read-private", "user-library-read"} <= set(auth.SCOPE.split())
+
+    def test_old_login_is_renewed_without_the_browser(self, login):
+        auth.connect_spotify()
+        assert (login.requests, login.saved()) == (["refresh_token"], "new")
+
+    def test_revoked_login_opens_the_browser(self, login, caplog):
+        login.reply, login.code = {"error": "invalid_grant", "error_description": "Refresh token revoked"}, 400
+        auth.connect_spotify()
+        assert (login.requests, login.saved()) == (["refresh_token", "authorization_code"], "browser")
+        assert "log in again" in caplog.text
+
+    def test_other_problems_keep_the_login(self, login):
+        login.reply, login.code = {"error": "invalid_client"}, 400
+        with pytest.raises(LoginError, match="invalid_client"):
+            auth.connect_spotify()
+        assert (login.requests, login.saved()) == (["refresh_token"], "old")
+
+    def test_missing_settings(self, monkeypatch):
+        monkeypatch.delenv("SPOTIPY_CLIENT_ID")
+        with pytest.raises(LoginError, match="client_id"):
             auth.connect_spotify()

@@ -62,10 +62,6 @@ def parse_arguments():
     # Add common arguments (input, output, threads, quiet)
     add_common_arguments(parser, script_type="io")
     
-    # Add script-specific arguments
-    parser.add_argument('--artwork-dir', type=str,
-                        help='Temporary artwork directory (default: same as output)')
-    
     return parser.parse_args()
 
 def download_and_report(entries, output_dir, thread_count, json_path):
@@ -111,15 +107,7 @@ def run_cli_mode(args):
         logger.error(f"Invalid output directory: {error}")
         return False
     
-    if args.artwork_dir:
-        is_valid, artwork_dir, error = validate_directory(args.artwork_dir, create=True)
-        if not is_valid:
-            logger.error(f"Invalid artwork directory: {error}")
-            return False
-    else:
-        artwork_dir = output_dir
-    
-    logger.debug(f"Validated directories - Output: {output_dir}, Artwork: {artwork_dir}")
+    logger.debug(f"Validated output directory: {output_dir}")
     
     # Load data
     entries = load_tracks(str(input_path))
@@ -156,13 +144,11 @@ def run_interactive_mode():
             
             json_path = prompt_path("Enter path to enriched JSON:", must_exist=True)
             output_dir = prompt_path("Enter output directory for audio files:")
-            artwork_tmp = prompt_path("Enter temporary artwork folder (can be same as output):")
 
-            logger.debug(f"Paths configured - JSON: {json_path}, Output: {output_dir}, Artwork: {artwork_tmp}")
+            logger.debug(f"Paths configured - JSON: {json_path}, Output: {output_dir}")
 
             logger.debug("Ensuring output directories exist")
             ensure_output_dir(output_dir)
-            ensure_output_dir(artwork_tmp)
             logger.debug("Directories created/verified")
 
             try:

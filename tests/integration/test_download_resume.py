@@ -186,7 +186,7 @@ class TestCommand:
 
     @pytest.mark.parametrize("count", [0, 2])
     def test_run(self, monkeypatch, source, ytdlp_command, capsys, count):
-        assert self.main(monkeypatch, "-i", source, "-o", "mp3", "-t", count, "-q", "--artwork-dir", "art") == 0
+        assert self.main(monkeypatch, "-i", source, "-o", "mp3", "-t", count, "-q") == 0
         assert "Success: 2" in capsys.readouterr().out
         assert self.main(monkeypatch, "-i", source, "-o", "mp3", "-t", count) == 0, "all skipped is a success"
 
@@ -196,7 +196,7 @@ class TestCommand:
 
     @pytest.mark.parametrize("argv", [
         ["-i", "missing.json", "-o", "x"], ["-i", "list.json", "-o", "/dev/null/x"], ["-i", "list.json"], ["-o", "x"],
-        ["-i", "list.json", "-o", "x", "-t", "9"], ["-i", "list.json", "-o", "x", "--artwork-dir", "/dev/null/x"],
+        ["-i", "list.json", "-o", "x", "-t", "9"],
         ["-i", "empty.json", "-o", "x"]])
     def test_bad_options(self, monkeypatch, source, tmp_path, argv):
         (tmp_path / "empty.json").write_text("[]")
@@ -204,8 +204,8 @@ class TestCommand:
 
     def test_menu(self, source, ytdlp_command, answers, tmp_path):
         (tmp_path / "bad.json").write_text("{")
-        answers("9", "1", "", "nope", "bad.json", "mp3", "mp3", "1", str(source), "mp3", "mp3", "x", "0", "2",
-                "2", str(source), "mp3", "mp3", "0")
+        answers("9", "1", "", "nope", "bad.json", "mp3", "1", str(source), "mp3", "x", "0", "2",
+                "2", str(source), "mp3", "0")
         fetch.run_interactive_mode()
         assert len(list((tmp_path / "mp3").glob("*.mp3"))) == 2
 

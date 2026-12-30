@@ -1,6 +1,6 @@
 """Spotify login."""
 import spotipy
-from spotipy.oauth2 import SpotifyOAuth
+from spotipy.oauth2 import SpotifyOAuth, SpotifyOauthError
 
 from spotyt.config import load_env
 from spotyt.errors import LoginError
@@ -21,14 +21,25 @@ SCOPE = (
 
 def connect_spotify():
     """
-    Returns an authenticated Spotify client using Spotipy.
-    Will prompt the user the first time via browser.
+    Returns a Spotify client. Opens the browser if there is no saved login, or if Spotify no longer accepts it.
+    Raises LoginError
     """
     logger.debug("Initializing Spotify authentication")
     load_env()
     try:
-        sp = spotipy.Spotify(auth_manager=SpotifyOAuth(scope=SCOPE))
+        login = SpotifyOAuth(scope=SCOPE)
+        _check_saved_login(login)
+        sp = spotipy.Spotify(auth_manager=login)
         logger.info("Spotify authentication successful")
         return sp
     except Exception as e:
         raise LoginError(f"Spotify authentication failed: {type(e).__name__}: {e}") from e
+
+def _check_saved_login(login):
+    try:
+        login.validate_token(login.cache_handler.get_cached_token())  # Renews it if it is too old
+    except SpotifyOauthError as e:
+        if e.error != "invalid_grant":
+            raise
+        logger.warning("Spotify no longer accepts the saved login. Please log in again in the browser")
+        login.get_access_token(as_dict=False, check_cache=False)

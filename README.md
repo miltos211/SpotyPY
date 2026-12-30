@@ -107,9 +107,6 @@ python yt_FetchMK1.py -i out/enriched.json -o songs/
 
 # Multi-threaded download
 python yt_FetchMK1.py -i out/enriched.json -o songs/ -t 3
-
-# Custom artwork directory
-python yt_FetchMK1.py -i out/enriched.json -o songs/ --artwork-dir temp/
 ```
 
 #### 4. Create YouTube Playlists (Optional)
