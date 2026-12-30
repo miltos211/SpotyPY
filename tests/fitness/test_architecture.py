@@ -12,7 +12,7 @@ from tests.support.data import entry
 from tests.support.modules import IMPORT_PATHS, MODULES, ROOT, SCRIPTS, load
 
 # Which library folders each one may use
-ALLOWED = {"core": set(), "spotify": {"core"}, "audio": {"core"}, "youtube": {"core"}, "download": {"core"}}
+ALLOWED = {"core": set(), "spotify": {"core"}, "audio": {"core"}, "youtube": {"core"}, "download": {"core", "audio"}}
 
 # Outside libraries and the only places that may use them
 OWNERS = {
@@ -39,7 +39,7 @@ def test_finds_the_code():
 
 @pytest.mark.parametrize("module", library(), ids=lambda m: m.name)
 def test_layers(module):
-    """The library never depends on scripts or the command line, and its parts don't depend on each other, only on core"""
+    """The library never depends on scripts or the command line, and its parts only on core. Downloading also uses audio, never the other way round"""
     layers = {import_name(m): m.layer for m in modules()}
     used = {layers[name] for name in import_graph()[import_name(module)]} - {module.layer}
     assert used <= ALLOWED[module.layer]
@@ -136,7 +136,7 @@ class TestSpeed:
 
     def test_saving(self, library_of_10000, logs, tmp_path):
         """Runs after every download"""
-        assert self.timed(lambda: load("fetch").save_enriched_json(library_of_10000, str(tmp_path / "x.json"))) < 3
+        assert self.timed(lambda: load("store").save_enriched_json(library_of_10000, str(tmp_path / "x.json"))) < 3
 
     def test_startup(self, tmp_path):
         assert self.timed(lambda: subprocess.run([sys.executable, SCRIPTS["fetch"], "--help"], capture_output=True, check=True)) < 10

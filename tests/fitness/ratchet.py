@@ -6,6 +6,7 @@ It lowers the numbers, and refuses to raise any.
 
 After moving a file, name the move so its debt moves along:
     python -m tests.fitness.ratchet old/file.py=new/file.py
+This also works for one function: old/file.py::name=new/file.py::name
 """
 import sys
 import tomllib
@@ -39,8 +40,10 @@ def write(rules):
 
 
 def rename(rules, moves):
-    """Carries debt over to a file's new name"""
+    """Carries debt over to the new name of a file or function"""
     def new_name(key):
+        if key in moves:
+            return moves[key]
         path, separator, function = key.partition("::")
         return moves.get(path, path) + separator + function
     return {rule: {new_name(key): value for key, value in values.items()} for rule, values in rules.items()}

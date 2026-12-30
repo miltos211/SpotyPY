@@ -11,7 +11,7 @@ import pytest
 from tests.support.data import entry, make_mp3
 from tests.support.modules import ROOT, load
 
-fetch = load("fetch")
+fetch, pool, store = load("fetch"), load("pool"), load("store")
 songfiles = load("songfiles")
 
 pytestmark = [pytest.mark.usefixtures("logs", "web"), pytest.mark.slow]
@@ -38,10 +38,10 @@ class Run:
 
     def __call__(self):
         """Runs the real command and returns {"success": n, ...}"""
-        data = fetch.load_enriched_json(str(self.json))
+        data = store.load_enriched_json(str(self.json))
         if self.threads:
-            return fetch.process_songs_threaded(data, str(self.songs), self.threads, json_path=str(self.json))
-        return fetch.process_songs_sequential(data, str(self.songs), json_path=str(self.json))
+            return pool.process_songs_threaded(data, str(self.songs), self.threads, json_path=str(self.json))
+        return pool.process_songs_sequential(data, str(self.songs), json_path=str(self.json))
 
     @property
     def data(self):
@@ -153,8 +153,8 @@ def test_missing_artwork_is_fetched_next_time(run, web):
 
 def test_progress_is_saved_after_every_song(run, monkeypatch):
     saved = []
-    original = fetch.save_enriched_json
-    monkeypatch.setattr(fetch, "save_enriched_json", lambda data, path: saved.append(
+    original = pool.save_enriched_json
+    monkeypatch.setattr(pool, "save_enriched_json", lambda data, path: saved.append(
         sum(e["download_state"]["status"] == "completed" for e in data)) or original(data, path))
     run.write(*(entry(n) for n in range(1, 5)))
     run()
@@ -162,13 +162,13 @@ def test_progress_is_saved_after_every_song(run, monkeypatch):
 
 
 def test_without_a_json_path(tmp_path, ytdlp_command, threads):
-    process = fetch.process_songs_threaded if threads else fetch.process_songs_sequential
+    process = pool.process_songs_threaded if threads else pool.process_songs_sequential
     assert process([entry(1)], str(tmp_path))["success"] == 1
 
 
 def test_a_crashing_song_does_not_stop_threads(tmp_path, monkeypatch):
-    monkeypatch.setattr(fetch, "download_song_worker", lambda song: 1 / 0)
-    assert fetch.process_songs_threaded([entry(1), entry(2)], str(tmp_path), 2)["failed"] == 2
+    monkeypatch.setattr(pool, "download_song_worker", lambda song: 1 / 0)
+    assert pool.process_songs_threaded([entry(1), entry(2)], str(tmp_path), 2)["failed"] == 2
 
 
 class TestCommand:
@@ -227,7 +227,7 @@ from tests.support.data import JPEG
 art = modules.load("artwork")
 art.embed_art_from_enriched = None
 fetch = modules.load("fetch")
-fetch.embed_art_from_enriched = lambda entry, path: art.embed_cover_art(path, JPEG)
+modules.load("worker").embed_art_from_enriched = lambda entry, path: art.embed_cover_art(path, JPEG)
 fetch.main()
 """
 

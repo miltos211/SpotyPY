@@ -7,7 +7,7 @@ from hypothesis import given, strategies as st
 
 from tests.support.modules import load
 
-ytdlp = load("ytdlp")
+botguard, ytdlp = load("botguard"), load("ytdlp")
 URL = "https://www.youtube.com/watch?v=abc"
 BOT_ERROR = "ERROR: Sign in to confirm you're not a bot. Use --cookies-from-browser or --cookies"
 
@@ -139,12 +139,12 @@ def test_bot_block_waits_and_reports(run, monkeypatch, tmp_path):
     ("", False), ("ERROR: Video unavailable", False),
 ])
 def test_bot_detection(stderr, blocked):
-    assert ytdlp.detect_youtube_bot_blocking(stderr) is blocked
+    assert botguard.detect_youtube_bot_blocking(stderr) is blocked
 
 
 def test_bot_detection_with_curly_apostrophe():
     """YouTube's own wording uses a curly apostrophe; the cookies hint still gives it away"""
-    assert ytdlp.detect_youtube_bot_blocking(
+    assert botguard.detect_youtube_bot_blocking(
         "ERROR: [youtube] abc: Sign in to confirm you\u2019re not a bot. "
         "Use --cookies-from-browser or --cookies for the authentication.")
 
@@ -157,8 +157,8 @@ def test_bot_detection_with_curly_apostrophe():
     ({"thread_count": 3, "recent_failure_count": 1, "recent_attempt_count": 4, "song_failures": 1, "song_attempts": 2}, 225),
 ])
 def test_delay_formula(monkeypatch, args, expected):
-    monkeypatch.setattr(ytdlp.random, "uniform", lambda low, high: (low + high) / 2)
-    assert ytdlp.calculate_smart_bot_delay(**args) == pytest.approx(expected)
+    monkeypatch.setattr(botguard.random, "uniform", lambda low, high: (low + high) / 2)
+    assert botguard.calculate_smart_bot_delay(**args) == pytest.approx(expected)
 
 
 counts = st.integers(0, 50)
@@ -166,7 +166,7 @@ counts = st.integers(0, 50)
 
 @given(st.integers(1, 8), counts, counts, counts, counts)
 def test_property_delay_is_60_to_240_seconds(threads, failures, extra, song_failures, song_extra):
-    delay = ytdlp.calculate_smart_bot_delay(threads, failures, failures + extra, song_failures, song_failures + song_extra)
+    delay = botguard.calculate_smart_bot_delay(threads, failures, failures + extra, song_failures, song_failures + song_extra)
     assert 60 <= delay <= 240
 
 
@@ -183,8 +183,7 @@ def test_parse_duration_under_a_minute():
 @pytest.mark.parametrize("entry, seconds", [
     ({"spotify": {"duration_ms": 1500}}, 1.5), ({}, None), ({"spotify": {}}, None), ({"spotify": None}, None)])
 def test_song_duration(entry, seconds):
-    assert ytdlp.get_song_duration_seconds(entry) == seconds
-    assert load("fetch").get_song_duration_seconds(entry) == seconds
+    assert load("worker").get_song_duration_seconds(entry) == seconds
 
 
 class TestLyricsSearch:

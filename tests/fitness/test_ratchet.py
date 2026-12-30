@@ -15,12 +15,17 @@ def test_debt_follows_a_moved_file():
         "r": {"x/a.py": 1, "x/a.py::f": 2, "b.py": 3}}
 
 
+def test_debt_follows_a_moved_function():
+    assert ratchet.rename({"r": {"a.py": 1, "a.py::f": 2, "a.py::g": 3}}, {"a.py::f": "b.py::h"}) == {
+        "r": {"a.py": 1, "b.py::h": 2, "a.py::g": 3}}
+
+
 def test_refuses_to_raise(monkeypatch, tmp_path):
     monkeypatch.setattr(ratchet, "BASELINE", tmp_path / "baseline.toml")
     monkeypatch.setattr("sys.argv", ["ratchet"])
     ratchet.main()
     rules = ratchet.read()
-    rules["file_lines"]["spotyt/cli/download.py"] = 400
+    rules["file_lines"][next(iter(rules["file_lines"]))] -= 1
     ratchet.write(rules)
     before = ratchet.BASELINE.read_text()
     with pytest.raises(SystemExit, match="Refusing"):

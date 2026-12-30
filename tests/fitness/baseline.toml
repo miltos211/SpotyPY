@@ -3,12 +3,10 @@
 [file_lines]
 "dashboard.py" = 411
 "spotyt/audio/tagger.py" = 411
-"spotyt/cli/download.py" = 917
 "spotyt/cli/export.py" = 323
 "spotyt/cli/paths.py" = 311
 "spotyt/cli/push.py" = 334
 "spotyt/cli/search.py" = 670
-"spotyt/download/ytdlp.py" = 376
 
 [function_lines]
 "dashboard.py::create_playlist_page" = 113
@@ -17,9 +15,6 @@
 "dashboard.py::search_youtube_page" = 81
 "spotyt/audio/tagger.py::tag_from_enriched" = 104
 "spotyt/audio/tagger.py::tag_mp3" = 220
-"spotyt/cli/download.py::_download_song" = 159
-"spotyt/cli/download.py::process_metadata_worker" = 86
-"spotyt/cli/download.py::process_songs_threaded" = 151
 "spotyt/cli/download.py::run_cli_mode" = 72
 "spotyt/cli/export.py::run_cli_mode" = 104
 "spotyt/cli/export.py::run_interactive_mode" = 95
@@ -28,6 +23,9 @@
 "spotyt/cli/search.py::run_cli_mode" = 80
 "spotyt/cli/search.py::run_interactive_mode" = 79
 "spotyt/cli/search.py::setup_oauth" = 94
+"spotyt/download/pool.py::process_songs_threaded" = 151
+"spotyt/download/worker.py::_download_song" = 159
+"spotyt/download/worker.py::process_metadata_worker" = 86
 "spotyt/download/ytdlp.py::run_yt_dlp_with_context" = 157
 "spotyt/spotify/playlists.py::get_user_playlists" = 79
 "spotyt/spotify/tracks.py::get_liked_songs" = 94
@@ -42,9 +40,7 @@
 "spotyt/audio/files.py::check_song_file" = 13
 "spotyt/audio/tagger.py::tag_from_enriched" = 26
 "spotyt/audio/tagger.py::tag_mp3" = 51
-"spotyt/cli/download.py::_download_song" = 14
 "spotyt/cli/download.py::main" = 11
-"spotyt/cli/download.py::process_songs_threaded" = 25
 "spotyt/cli/export.py::main" = 12
 "spotyt/cli/export.py::run_cli_mode" = 18
 "spotyt/cli/export.py::run_interactive_mode" = 16
@@ -55,6 +51,8 @@
 "spotyt/cli/search.py::run_cli_mode" = 11
 "spotyt/cli/search.py::run_interactive_mode" = 12
 "spotyt/cli/search.py::setup_oauth" = 14
+"spotyt/download/pool.py::process_songs_threaded" = 25
+"spotyt/download/worker.py::_download_song" = 14
 "spotyt/download/ytdlp.py::run_yt_dlp_with_context" = 20
 "spotyt/download/ytdlp.py::search_youtube_for_lyrics" = 15
 "spotyt/spotify/playlists.py::get_user_playlists" = 12
@@ -68,7 +66,7 @@
 
 [script_prints]
 "spotyt/cli/common.py" = 3
-"spotyt/cli/download.py" = 25
+"spotyt/cli/download.py" = 24
 "spotyt/cli/export.py" = 7
 "spotyt/cli/push.py" = 10
 "spotyt/cli/search.py" = 52
@@ -88,7 +86,6 @@
 "tools/json_sync_batch.py" = 1
 
 [duplicate_functions]
-"get_song_duration_seconds" = 2
 "parse_arguments" = 4
 "print_menu" = 3
 "prompt_thread_count" = 2

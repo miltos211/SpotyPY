@@ -228,7 +228,8 @@ Key packages: `spotipy`, `ytmusicapi`, `yt-dlp`, `mutagen`, `requests`, `google-
 ### Library Structure
 - `spotyt/spotify/` - Spotify Web API integration
 - `spotyt/youtube/` - YouTube login and search
-- `spotyt/download/` - Downloads with yt-dlp
+- `spotyt/download/` - Downloads with yt-dlp: threads, one song, bot check delays
+- `spotyt/store.py` - The JSON file and the download state of each song
 - `spotyt/audio/` - Tags, artwork, song filenames and checks of MP3s on disk
 - `spotyt/log.py` - Logging
 - `spotyt/cli/` - The four commands: arguments, menus and path checks. The `*_MK1.py` files only start these
