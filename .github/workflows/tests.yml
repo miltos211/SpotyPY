@@ -1,6 +1,8 @@
 name: Tests
 # Runs on version tags, such as v1.0.1 or v1.0.1-rc.1, and on merges into main.
 # A merge is skipped if exactly the same code already passed, for example as a tagged candidate.
+# The macOS tests are a workflow of their own (tests-macos.yml). This one waits for them: if they fail, it fails.
+# If GitHub has no free Mac, that is only a warning.
 on:
   push:
     tags: ["v*"]
@@ -37,11 +39,7 @@ jobs:
   test:
     needs: check
     if: needs.check.outputs.needed == 'true'
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -51,3 +49,14 @@ jobs:
           cache-dependency-path: requirements*.txt
       - run: pip install -r requirements.txt -r requirements-dev.txt
       - run: python -m pytest --cov
+  macos:
+    needs: check
+    if: needs.check.outputs.needed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - name: Did the macOS tests pass?
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/macos_result.sh

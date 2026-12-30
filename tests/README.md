@@ -42,7 +42,7 @@ python -m pytest -m known_bug       # list them
 
 ## On GitHub
 
-The tests run on Ubuntu and macOS for version tags (`v1.0.1`, `v1.0.1-rc.1`) and for merges into `main`.
+The tests run on Ubuntu and macOS for version tags (`v1.0.1`, `v1.0.1-rc.1`) and for merges into `main`. If GitHub has no free Mac, the run passes with a warning; then run them on your own Mac.
 A merge is skipped if exactly the same code already passed, so the usual way to release is:
 
 ```bash
