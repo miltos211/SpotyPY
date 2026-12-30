@@ -188,36 +188,52 @@ class TestLyricsSearch:
         run.creates, run.out = [], "\n".join("\n".join(video) for video in videos)
 
     def test_prefers_a_lyrics_video(self, run):
-        self.results(run, ("Song live", "id1", "3:20"), ("Song (Lyrics)", "id2", "3:20"))
-        assert ytdlp.search_youtube_for_lyrics("q", 200) == "id2"
+        self.results(run, ("Artist - Song live", "id1", "3:20"), ("Artist - Song (Lyrics)", "id2", "3:20"))
+        assert ytdlp.search_youtube_for_lyrics("q", "Song", "Artist", 200) == "id2"
         assert "ytsearch5:q" in run.commands[0]
 
     @pytest.mark.parametrize("duration, expected", [("3:50", "id2"), ("3:51", None), ("2:50", "id2"), ("2:49", None), ("NA", None)])
     def test_duration_must_be_within_30_seconds(self, run, duration, expected):
-        self.results(run, ("Song", "id1", "9:00"), ("Song lyrics", "id2", duration))
-        assert ytdlp.search_youtube_for_lyrics("q", 200) == expected
+        self.results(run, ("Artist - Song", "id1", "9:00"), ("Artist - Song lyrics", "id2", duration))
+        assert ytdlp.search_youtube_for_lyrics("q", "Song", "Artist", 200) == expected
 
     def test_without_expected_duration(self, run):
-        self.results(run, ("Song", "id1", "1:00"), ("Song LYRIC video", "id2", "9:00"))
-        assert ytdlp.search_youtube_for_lyrics("q") == "id2"
+        self.results(run, ("Artist - Song", "id1", "1:00"), ("Artist - Song LYRIC video", "id2", "9:00"))
+        assert ytdlp.search_youtube_for_lyrics("q", "Song", "Artist") == "id2"
 
     def test_nothing_found(self, run):
         self.results(run)
-        assert ytdlp.search_youtube_for_lyrics("q") is None
+        assert ytdlp.search_youtube_for_lyrics("q", "Song", "Artist") is None
 
     def test_search_failure(self, run):
         run.code, run.err = 1, "boom"
-        assert ytdlp.search_youtube_for_lyrics("q") is None
+        assert ytdlp.search_youtube_for_lyrics("q", "Song", "Artist") is None
         run.error = OSError("boom")
-        assert ytdlp.search_youtube_for_lyrics("q") is None
+        assert ytdlp.search_youtube_for_lyrics("q", "Song", "Artist") is None
 
     def test_tries_other_wordings(self, monkeypatch):
         queries = []
-        monkeypatch.setattr(ytdlp, "search_youtube_for_lyrics", lambda q, d, stop: queries.append(q) or (len(queries) == 3 and "id"))
+        monkeypatch.setattr(ytdlp, "search_youtube_for_lyrics", lambda q, song, artist, d, stop: queries.append(q) or (len(queries) == 3 and "id"))
         assert ytdlp.find_lyrics_video("Don't Stop!", "Queen", 100) == "id"
         assert queries == ["Queen Dont Stop lyrics", "Queen Dont Stop lyric video", "Dont Stop Queen lyrics"]
 
     def test_gives_up(self, monkeypatch):
-        monkeypatch.setattr(ytdlp, "search_youtube_for_lyrics", lambda q, d, stop: None)
+        monkeypatch.setattr(ytdlp, "search_youtube_for_lyrics", lambda q, song, artist, d, stop: None)
         assert ytdlp.find_lyrics_video("a", "b") is None
         assert ytdlp.find_lyrics_video(None, "b") is None
+
+    @pytest.mark.parametrize("title, song, artist, expected", [
+        ("Wrong Band - Unrelated (Lyrics)", "Song", "Artist", None), ("Wrong Band - Song (Lyrics)", "Song", "Artist", None),
+        ("Artist - Unrelated (Lyrics)", "Song", "Artist", None), ("Second - Song lyrics", "Song", "First, Second", "id1"),
+        ("Artist - Tragoudi lyrics", "Τραγούδι", "Artist", "id1"), ("Something (Lyrics)", "Τραγούδι", "Κανείς", None)])
+    def test_only_this_song(self, run, title, song, artist, expected):
+        self.results(run, (title, "id1", "3:20"))
+        assert ytdlp.search_youtube_for_lyrics("q", song, artist, 200) == expected
+
+
+@pytest.mark.parametrize("message, status", [
+    ("ERROR: Unable to download webpage: <urlopen error [Errno 8] nodename nor servname provided>", 503),
+    ("ERROR: Failed to resolve 'www.youtube.com'", 503), ("ERROR: HTTP Error 429: Too Many Requests", 503),
+    ("OSError: [Errno 28] No space left on device", 503), ("ERROR: Video unavailable", 500), ("ERROR: HTTP Error 403: Forbidden", 500)])
+def test_problems_that_are_not_the_songs_fault(message, status):
+    assert ytdlp._explain_failure(message)["status"] == status

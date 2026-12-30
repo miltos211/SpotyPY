@@ -89,3 +89,58 @@ def test_exact_name_comes_first(text, expected):
 def test_unclear_name(text, choices):
     with pytest.raises(errors.SpotifyError, match=f"Several playlists fit '{text}'.*{choices}"):
         playlists.find_playlist(text, LISTS)
+
+
+def test_two_exports_at_the_same_time(library, monkeypatch):
+    pipe = library("A B", "A/B")
+    other, get_tracks = Pipeline(pipe.folder), load("pipeline").get_playlist_tracks
+
+    def meanwhile(sp, playlist_id):
+        if playlist_id.startswith("1"):
+            other.search(other.export(2))
+        return get_tracks(sp, playlist_id)
+    monkeypatch.setattr(load("pipeline"), "get_playlist_tracks", meanwhile)
+    pipe.search(pipe.export(1))
+    assert len(pipe.earlier_files()) == 2 and [song([pipe.load(n)]) for n in (1, 2)] == ["Song 1", "Song 2"]
+
+
+def test_failed_export_gives_the_name_back(library, monkeypatch):
+    pipe = library("A B", "A/B")
+    with monkeypatch.context() as broken:
+        broken.setattr(load("pipeline"), "get_playlist_tracks", lambda *a: 1 / 0)
+        with pytest.raises(ZeroDivisionError):
+            pipe.export(1)
+    assert pipe.export(2).name == "A_B"
+
+
+def test_title_that_looks_like_another_file(library):
+    """Otherwise the wrong playlist is pushed"""
+    pipe = library("Road Trip", "Road_Trip")
+    pipe.run(1)
+    with pytest.raises(errors.FileError, match="not exported yet"):
+        pipe.load("Road_Trip")
+    pipe.run(2)
+    assert [song([Pipeline(pipe.folder).load(asked)]) for asked in ("Road Trip", "Road_Trip")] == ["Song 1", "Song 2"]
+
+
+def test_playlist_called_like_the_liked_songs(library):
+    today = load("spotify_tracks").liked_songs_path()[0].split("/")[-1]
+    pipe = library(today, f"{today}_first_1")
+    mine = pipe.run(1)[0], pipe.run(2)[0]
+    assert pipe.earlier_liked_songs() is None
+    assert len(pipe.run_liked_songs()[0].songs) == 2 and len(pipe.run_liked_songs(limit=1)[0].songs) == 1
+    assert [song([pipe.load(n)]) for n in (1, 2)] == ["Song 1", "Song 2"] and len({p.name for p in mine}) == 2
+
+
+def test_liked_songs_never_replace_a_playlist(library):
+    """Files of earlier versions could have such a name"""
+    pipe = library("Rock")
+    today = load("spotify_tracks").liked_songs_path()[0].split("/")[-1]
+    names.PlaylistNames(pipe.folder).remember(today, "1" * 22)
+    with pytest.raises(errors.SpotytError, match="belong to a playlist"):
+        pipe.export_liked_songs()
+
+
+def test_greek_letters(library):
+    pipe = library("ΟΔΟΣ", "οδοσ")
+    assert (song(pipe.run(1)), song(pipe.run(2))) == ("Song 1", "Song 2") and len(pipe.earlier_files()) == 2

@@ -1,4 +1,5 @@
 """Finds the YouTube video for each Spotify track."""
+import copy
 import re
 import time
 from threading import Event
@@ -9,6 +10,7 @@ from ytmusicapi import YTMusic
 from spotyt.config import DEFAULT_THREADS, PAUSE_BETWEEN_SEARCHES
 from spotyt.errors import YouTubeError
 from spotyt.log import get_logger
+from spotyt.recognize import recording_id
 from spotyt.store import get_download_state
 from spotyt.threads import as_finished, worker_pool
 from spotyt.youtube.candidates import best_video
@@ -83,7 +85,8 @@ def _video_id(result):
 def _thumbnails(result):
     sizes = [("default", 120, 90), ("medium", 320, 180), ("high", 480, 360)]  # used if the size is missing
     return {name: {'url': image['url'], 'width': image.get('width', width), 'height': image.get('height', height)}
-            for (name, width, height), image in zip(sizes, result.get('thumbnails') or [])}
+            for (name, width, height), image in zip(sizes, result.get('thumbnails') or [])
+            if isinstance(image, dict) and image.get('url')}
 
 def create_entry(track: Dict[str, Any], youtube: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """One song in the enriched JSON. youtube is None if there is no match"""
@@ -119,14 +122,12 @@ def _match_safely(yt, track, index, total):
         return match_track(yt, track, index, total)
     except YouTubeError as e:
         logger.error(f"[{index}/{total}] {e}")
-        return {**create_entry(track), "search_failed": True}
     except Exception as e:
         logger.error(f"Exception processing track {index}: {e}")
-        return create_entry(track)
+    return {**create_entry(track), "search_failed": True}
 
 def _song_key(entry):
-    spotify = entry.get("spotify") or {}
-    return spotify.get("isrc") or spotify.get("id")
+    return recording_id(entry.get("spotify") or {})
 
 def _found_video(entry):
     return _video_id({"id": ((entry.get("youtube") or {}).get("id") or {}).get("videoId")})
@@ -136,11 +137,15 @@ def keep_earlier(entries, earlier):
     Songs whose search failed get their earlier video and download state back. If the search found the same
     video as before, its replacement is still needed
     """
-    known = {_song_key(entry): entry for entry in earlier if _song_key(entry) and _found_video(entry)}
+    known = {}
+    for entry in earlier:
+        if _song_key(entry) and _found_video(entry):
+            known.setdefault(_song_key(entry), []).append(entry)
     for entry in entries:
-        before = known.get(_song_key(entry))
-        if not before:
+        same_song = known.get(_song_key(entry))
+        if not same_song:
             continue
+        before = copy.deepcopy(same_song.pop(0) if len(same_song) > 1 else same_song[0])  # a song can be there twice
         if entry.pop("search_failed", False):
             entry.update(youtube=before["youtube"], download_state=get_download_state(before))
         elif _found_video(entry) == _found_video(before):

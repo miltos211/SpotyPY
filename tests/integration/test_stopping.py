@@ -122,7 +122,7 @@ def test_same_result_with_and_without_threads(tmp_path, monkeypatch, ytdlp_comma
     results, steps = [], []
     for threads in (0, 3):
         songs = [entry(n) for n in range(1, 4)]
-        options = {"on_progress": lambda done, total, song: steps.append((done, song["download_state"]["status"] != "pending"))}
+        options = {"on_progress": lambda done, total, song, result: steps.append((done, result in ("success", "failed", "metadata_failed")))}
         folder = str(tmp_path / str(threads))
         results.append(pool.download_threaded(songs, folder, threads, **options) if threads else pool.download_sequential(songs, folder, **options))
     assert results[0] == results[1] and results[0]["metadata_failed" if problem == "tags" else "success"] == 2 and results[0]["failed"] == 1

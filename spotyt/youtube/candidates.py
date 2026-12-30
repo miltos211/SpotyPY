@@ -1,35 +1,33 @@
 """Which of the videos found is the song."""
-import re
-import unicodedata
+from spotyt.recognize import artist_share, is_similar, title_share
 
 MAX_LENGTH_DIFFERENCE = 5  # seconds
 
-def _words(text):
-    """Without case, accents and punctuation"""
-    plain = "".join(c for c in unicodedata.normalize("NFKD", text or "") if not unicodedata.combining(c))
-    return set(re.findall(r"\w+", plain.casefold()))
+def _same_length(track, video):
+    """None if one of them is unknown"""
+    length, expected = video.get("duration_seconds"), track.get("duration_ms")
+    return abs(length - expected / 1000) <= MAX_LENGTH_DIFFERENCE if length and expected else None
 
-def _share(wanted, found):
-    """How many of the wanted words were found, 0 to 1"""
-    return len(wanted & found) / len(wanted) if wanted else 0
-
-def _main_title(title):
-    """Without "(feat. X)", "[Live]" or "- 2011 Remaster" """
-    return re.sub(r"\s*[(\[].*?[)\]]|\s+-\s.*$", "", title or "") or title or ""
+def _is_song(title, artist, length):
+    """
+    Each is True, False, or None if it can't be compared. The title has to fit. Another artist can be the same one with
+    another name, and another alphabet can be the same title, but only if the length fits as well
+    """
+    if title is None:
+        return length is True or bool(artist and length is None)
+    return title and (artist is not False or length is True)
 
 def _score(track, video):
-    """0 if nothing at all points to this song. The title and the artist can be written in another alphabet"""
-    title = _words(video.get("title"))
-    artists = [artist.get("name") for artist in video.get("artists") or []]
-    singer = _words(" ".join(filter(None, artists))) | title
-    same_title = max(_share(_words(_main_title(track.get("name"))), title), _share(_words(track.get("name")), title))
-    same_artist = max((_share(_words(artist), singer) for artist in track.get("artists") or []), default=0)
-
-    length, expected = video.get("duration_seconds"), track.get("duration_ms")
-    same_length = bool(length and expected and abs(length - expected / 1000) <= MAX_LENGTH_DIFFERENCE)
-    if same_title < 0.5 and same_artist < 0.5 and not same_length:
+    """0 if it is another song"""
+    title, name = video.get("title") or "", track.get("name") or ""
+    singers = " ".join(artist.get("name") or "" for artist in video.get("artists") or [])
+    same_title = title_share(name, title)
+    same_artist = artist_share(track.get("artists"), f"{singers} {title}")
+    same_length = _same_length(track, video)
+    artist = is_similar(same_artist, " ".join(track.get("artists") or []), singers)
+    if not _is_song(is_similar(same_title, name, title), artist, same_length):
         return 0
-    return 2 * same_title + 2 * same_artist + same_length
+    return 1 + 2 * same_title + 2 * same_artist + bool(same_length)
 
 def best_video(track, videos):
     """The best one, or None if they are all something else. YouTube's order decides between equals"""

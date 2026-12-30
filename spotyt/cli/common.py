@@ -25,5 +25,7 @@ def show_downloads(playlist, counts):
 def show_push(result):
     """Returns False if videos are missing because of the quota, or if none were added"""
     logger.info(f"Added: {result['added']}, failed: {result['failed']}, left out by the quota: {result['left']}")
+    if result["unmatched"]:
+        logger.warning(f"Not in the playlist, because no video was found: {result['unmatched']}")
     logger.info(f"Playlist: {result['url']}")
     return result["added"] > 0 and result["left"] == 0

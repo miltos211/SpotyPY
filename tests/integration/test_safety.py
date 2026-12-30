@@ -87,12 +87,13 @@ def test_changes_of_another_run_are_not_undone(pipe):  # noqa: F811
 
 def test_leftovers_of_a_killed_run_are_removed(pipe):  # noqa: F811
     playlist = pipe.search(pipe.export("jazz"))
-    temp, folder = playlist.enriched_file.with_name(f"jazz-enriched.json.{'a' * 32}.tmp"), playlist.songs_folder / ".spotyt-old"
+    temp, folder = playlist.enriched_file.with_name(f"jazz-enriched.json.{'a' * 32}.tmp"), playlist.songs_folder / ".spotyt-work-old"
     own = temp.with_name("mine.tmp")
+    backup = make_mp3(playlist.songs_folder / ".spotyt-backup" / "original.mp3")
     folder.mkdir(parents=True)
-    temp.touch(), own.touch(), (folder / "Song 1.part").touch()
+    temp.touch(), own.touch(), (folder / "Song 1.part").touch(), (folder / ".temporary").touch()
     pipe.download(playlist)
-    assert not temp.exists() and not folder.exists() and own.exists()
+    assert not temp.exists() and not folder.exists() and own.exists() and backup.exists()
 
 
 def test_same_title_after_the_playlist_changed(pipe, spotify):  # noqa: F811

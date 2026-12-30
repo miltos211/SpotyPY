@@ -1,6 +1,7 @@
 """Download state, the JSON file, and the decisions made for each song."""
 import json
 import threading
+from pathlib import Path
 
 import pytest
 
@@ -134,7 +135,7 @@ class TestOneSong:
                     context["cancelled"].set()
                 result = queue.pop(0)
                 if result == "ok":
-                    return {"status": 200, "path": str(make_mp3(tmp_path / "Song 1.mp3"))}
+                    return {"status": 200, "path": str(make_mp3(Path(kwargs["output_dir"], "Song 1.mp3")))}
                 return result
 
             monkeypatch.setattr(worker, "run_yt_dlp", download)
@@ -185,7 +186,7 @@ class TestOneSong:
     def test_downloader_lies_about_the_file(self, work, tmp_path):
         data = entry(1)
         assert work(data, {"status": 200, "path": str(tmp_path / "nope.mp3")}) == "failed"
-        assert data["download_state"]["last_error"] == "Downloaded file not found"
+        assert data["download_state"]["last_error"] == "The downloaded file has no sound"
 
     @pytest.mark.parametrize("data", [entry(1, video_id=None), entry(1, state={"failure_count": 3, "attempt_count": 3})],
                              ids=["no-match", "problem-song"])

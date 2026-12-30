@@ -1,11 +1,17 @@
 """Finds the playlist that the user means, and the name of its files."""
 import re
+from contextlib import contextmanager
 
 from spotyt.errors import SpotifyError, SpotytError
 from spotyt.models import Playlist
 from spotyt.names import PlaylistNames, file_name
 from spotyt.spotify.playlists import find_playlist
 from spotyt.spotify.utils import extract_playlist_id
+
+def _unique_titles(playlists):
+    """{title: Spotify ID}, without titles that several playlists have"""
+    titles = [(playlist["name"] or "").strip() for playlist in playlists]
+    return {title: playlist["id"] for title, playlist in zip(titles, playlists) if title and titles.count(title) == 1}
 
 class PlaylistFinder:
     """
@@ -68,11 +74,26 @@ class PlaylistFinder:
                                   f"Use the URL to start again ({playlist['url']}), or choose the file in the menu to continue")
         return self.names.free_name(name, playlist["id"])
 
+    @contextmanager
     def new_export(self, playlist):
-        """Returns (name, Spotify ID) for an export. The same words can mean another playlist than last time"""
+        """
+        with new_export(playlist) as (name, Spotify ID): nobody else gets the name meanwhile, or later if it works.
+        The same words can mean another playlist than last time
+        """
         playlist_id = self.id_of(playlist)
-        return self.names.free_name(self.name_of(playlist), playlist_id), playlist_id
+        name, is_new = self.names.reserve(self.name_of(playlist), playlist_id)
+        try:
+            yield name, playlist_id
+        except BaseException:
+            if is_new:
+                self.names.give_back(name)
+            raise
+        self.names.remember(name, playlist_id, self._texts_for(name, playlist_id, str(playlist).strip()))
 
-    def remember(self, name, playlist_id, playlist):
-        text = str(playlist).strip()
-        self.names.remember(name, playlist_id, typed=None if self.by_number(text) else text)
+    def _texts_for(self, name, playlist_id, text):
+        """What means this name from now on. A title that looks like the name still means the playlist with that title"""
+        ids = _unique_titles(self.known or [])
+        texts = {title: name for title, owner in ids.items() if owner == playlist_id}
+        if ids.get(name, playlist_id) != playlist_id and not self.names.typed(name):
+            texts[name] = self.names.free_name(name, ids[name])
+        return texts if self.by_number(text) else {**texts, text: name}

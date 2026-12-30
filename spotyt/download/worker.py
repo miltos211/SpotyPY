@@ -3,12 +3,13 @@ import os
 import threading
 
 from spotyt.audio.artwork import embed_art_from_enriched
-from spotyt.audio.files import COMPLETE, NO_COVER, check_song_file, is_own_download, work_folder
+from spotyt.audio.files import (COMPLETE, NO_COVER, check_song_file, is_own_download, is_playable, note_replacement,
+                                noted_replacement, publish, work_folder)
 from spotyt.audio.tagger import tag_from_enriched
-from spotyt.download.ytdlp import find_lyrics_video, run_yt_dlp
+from spotyt.download.ytdlp import TRY_LATER, find_lyrics_video, run_yt_dlp
 from spotyt.log import get_logger
 from spotyt.store import (forget_missing_tools, get_download_state, mark_existing_file, remember_replacement,
-                          should_skip_problem_song, update_download_state)
+                          should_skip_problem_song, state_lock, update_download_state)
 
 logger = get_logger("download")
 
@@ -44,17 +45,17 @@ def download_song(song_data):
         if shared_context['cancelled'].is_set():  # while waiting for another song with this file
             return "cancelled"
         if filename in shared_context['finished_files']:
-            mark_existing_file(entry, file_path)
+            _use_existing(entry, file_path)
             logger.info(f"[{index}/{total}] Duplicate of a song from this run: {filename}")
             return "skipped"
 
         file_status = check_song_file(file_path, spotify)
         if file_status == COMPLETE:
-            mark_existing_file(entry, file_path)
+            _use_existing(entry, file_path)
             logger.info(f"[{index}/{total}] Already downloaded: {filename}")
             return "skipped"
-        if file_status == NO_COVER or is_own_download(entry, output_dir, filename):
-            mark_existing_file(entry, file_path)
+        if file_status == NO_COVER or is_own_download(file_path, entry):
+            _use_existing(entry, file_path)
             logger.info(f"[{index}/{total}] Already downloaded, adding what is missing: {filename}")
             result = {"status": "downloaded", "file_path": file_path, "entry": entry}
         else:
@@ -63,6 +64,13 @@ def download_song(song_data):
         if isinstance(result, dict):
             shared_context['finished_files'].add(filename)
         return result
+
+def _use_existing(entry, file_path):
+    """Also remembers which video it is, if the run stopped before that was saved"""
+    mark_existing_file(entry, file_path)
+    replacement = noted_replacement(file_path, get_video_id(entry))
+    if replacement:
+        remember_replacement(entry, replacement)
 
 def _fetch_audio(song_data, filename):
     """Download one song, with a lyrics video as fallback, and record the result in its download state"""
@@ -122,11 +130,16 @@ def _run_download(entry, video_id, options):
     os.makedirs(options["output_dir"], exist_ok=True)
     with work_folder(options["output_dir"]) as folder:
         result = run_yt_dlp(video_url=video_url, **{**options, "output_dir": folder})
-        if result["status"] == 200 and os.path.isfile(result["path"]):
-            tag_from_enriched(entry, result["path"])
-            os.replace(result["path"], file_path)
-            result = {**result, "path": file_path}
-    return result
+        if result["status"] != 200:
+            return result
+        if not is_playable(result["path"]):
+            return {"status": 500, "error": "The downloaded file has no sound"}
+        tag_from_enriched(entry, result["path"])
+        if video_id != get_video_id(entry):
+            note_replacement(result["path"], get_video_id(entry), video_id)
+        if not publish(result["path"], file_path, entry):
+            return {"status": TRY_LATER, "error": f"Something else created {file_path}. It was kept"}
+        return {**result, "path": file_path}
 
 def _try_lyrics_video(song_data, options):
     """Returns the download result, or None if there is no usable lyrics video"""
@@ -162,13 +175,9 @@ def _record_result(song_data, result):
         return "failed"
 
     file_path = result["path"]
-    if not os.path.isfile(file_path):
-        update_download_state(entry, 'failed', error="Downloaded file not found")
-        logger.error(f"[{index}/{total}] Failed: Downloaded file not found")
-        return "failed"
-
-    update_download_state(entry, 'completed', file_path=file_path)
-    remember_replacement(entry, result.get("replacement_video_id"))
+    with state_lock:  # so that one is never saved without the other
+        update_download_state(entry, 'completed', file_path=file_path)
+        remember_replacement(entry, result.get("replacement_video_id"))
     _count_attempt(shared_context, failed=False)
     logger.debug(f"Download complete: {file_path} ({os.path.getsize(file_path)} bytes)")
     logger.info(f"[{index}/{total}] Download complete: {os.path.basename(file_path)} (by {get_song_names(entry)[1]})")
@@ -181,7 +190,7 @@ def _record_failure(entry, result):
         delay = result.get("delay_applied")
         update_download_state(entry, 'bot_detected', error="YouTube bot detection", delay_applied=delay)
         return f"Bot detected (delay: {delay:.1f}s)"
-    update_download_state(entry, 'failed', error=error)
+    update_download_state(entry, 'no_connection' if result["status"] == TRY_LATER else 'failed', error=error)
     return error
 
 def _count_attempt(shared_context, failed):

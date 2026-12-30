@@ -40,6 +40,17 @@ def test_length_decides_between_versions():
     ({"name": "Песня", "artists": ["Кино"]}, video("Pesnya", "Kino", 200)),
     ({"name": "Song", "artists": ["A"]}, video("A - Song (Official Video)", "Label")),
     ({"name": "Song", "artists": []}, {"title": "Song"}),
-], ids=["accents", "brackets", "remaster", "alphabet", "artist-in-title", "no-artists"])
+    ({"name": "Broccoli", "artists": ["DRAM"]}, video("Broccoli", "D.R.A.M.")),
+    ({"name": "Hurricane", "artists": ["Electric Callboy"]}, video("Hurrikan", "Electric Callboy")),
+    ({"name": "Stronger", "artists": ["Ye"]}, video("Stronger", "Kanye West", 201)),
+    ({"name": "Χάθηκα", "artists": ["Anser"]}, video("Xathika", "Anser")),
+], ids=["accents", "brackets", "remaster", "alphabet", "artist-in-title", "no-artists", "dots", "typo", "new-name", "title-alphabet"])
 def test_other_spellings(song, found):
     assert best(track(1, **song), found) == found["title"]
+
+
+@pytest.mark.parametrize("title, artist, seconds", [
+    ("Trains", "Smith", 333), ("Trains", "Smith", 200), ("Orchard", "Jones", 333), ("Orchard", "Jones", None),
+    ("Trains", "Jones", 201), ("Τρένα", "Jones", 333), ("Τρένα", "Smith", 333), ("", "", None)])
+def test_one_thing_in_common_is_not_enough(title, artist, seconds):
+    assert best(track(1, name="Orchard", artists=["Smith"]), video(title, artist, seconds)) is None

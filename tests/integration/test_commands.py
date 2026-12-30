@@ -2,6 +2,7 @@
 import json
 import subprocess
 import sys
+import threading
 
 import pytest
 
@@ -35,7 +36,7 @@ def test_whole_pipeline(tmp_path, monkeypatch, web, ytdlp_command):
     songs = [spotify_item(n, name=name) for n, name in enumerate(["Hello", "Hello", "Ζορμπάς/2"], 1)]
     monkeypatch.setattr(load("music").time, "sleep", lambda s: None)
     monkeypatch.setattr(pipeline, "connect_spotify", lambda: FakeSpotify(songs))
-    monkeypatch.setattr(pipeline, "connect_youtube_music", lambda: FakeMusic(songs=lambda query: [hit(f"vid{query.split()[1]}")]))
+    monkeypatch.setattr(pipeline, "connect_youtube_music", lambda: FakeMusic(songs=lambda query: [hit(f"vid{query.split()[1]}", " ".join(query.split()[2:]), artists=[{"name": f"Artist {query.split()[1]}"}])]))
     monkeypatch.setattr(pipeline, "connect_youtube", lambda: youtube)
 
     pipe = pipeline.Pipeline()
@@ -60,7 +61,7 @@ class TestSync:
         load("artwork").embed_cover_art(str(good), b"\xff\xd8\xff" + b"x" * 200)
         make_mp3(songs / "Song 2.mp3")
         make_mp3(songs / "Song 3.mp3")
-        done = {"status": "completed", "file_path": "songs/Song 2.mp3"}
+        done = {"status": "completed", "file_path": "songs/Song 2.mp3", "file_size": 40 * 417}
         data = [entry(1), entry(2, state=done), entry(3), entry(4, state=done), entry(5), {"spotify": entry(6)["spotify"]}]
         (tmp_path / "x.json").write_text(json.dumps(data))
         return tmp_path
@@ -80,6 +81,27 @@ class TestSync:
         before = (folder / "x.json").read_text()
         load("json_sync").sync_json_with_mp3s("x.json", "songs", dry_run=True)
         assert (folder / "x.json").read_text() == before and not list(folder.glob("*.backup*"))
+
+    def test_failed_save_keeps_the_file(self, folder, monkeypatch):
+        before = (folder / "x.json").read_text()
+        monkeypatch.setattr(load("store").os, "replace", lambda *a: (_ for _ in ()).throw(OSError("disk full")))
+        with pytest.raises(load("errors").FileError, match="disk full"):
+            load("json_sync").sync_json_with_mp3s("x.json", "songs")
+        assert (folder / "x.json").read_text() == before
+
+    def test_not_during_a_download(self, folder):
+        seen = []
+
+        def sync():
+            try:
+                load("json_sync").sync_json_with_mp3s("x.json", "songs")
+            except load("errors").FileError as e:
+                seen.append(str(e))
+        for busy in ("x.json", "songs/download"):
+            with load("locks").locked(folder / busy):
+                thread = threading.Thread(target=sync)
+                thread.start(), thread.join()
+        assert len(seen) == 2 and all("Another run is using" in text for text in seen)
 
     def test_batch_exit_codes(self, folder, monkeypatch):
         def code(*argv):

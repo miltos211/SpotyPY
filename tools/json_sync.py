@@ -17,120 +17,76 @@ Usage:
     python tools/json_sync.py
 """
 
-import json
 import os
 import sys
 import time
+import uuid
+from contextlib import nullcontext
 from pathlib import Path
 import shutil
-from typing import Dict, List, Tuple, Optional
+from typing import Dict
 
 # Use the downloader's own filename and file checks
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from spotyt.audio.files import assign_filenames, check_song_file, is_own_download, COMPLETE, NO_COVER
+from spotyt.audio.files import assign_filenames, check_song_file, is_own_download, COMPLETE, DAMAGED, NO_COVER
+from spotyt.locks import locked
+from spotyt.store import get_download_state, load_tracks, save_tracks
 
 def sync_json_with_mp3s(json_path: str, songs_dir: str, dry_run: bool = False) -> Dict[str, int]:
     """
-    Synchronize enriched JSON with actual MP3 files
+    Synchronize enriched JSON with actual MP3 files. No download can run meanwhile. Raises FileError
     
     Returns dict with counts: {found, missing, corrupted, updated}
     """
-    # Load JSON
-    try:
-        with open(json_path, 'r', encoding='utf-8') as f:
-            data = json.load(f)
-    except Exception as e:
-        raise ValueError(f"Failed to load JSON: {e}") from e
-    
-    filenames = assign_filenames(data, songs_dir)
-    
-    stats = {
-        'found': 0,
-        'missing': 0, 
-        'corrupted': 0,
-        'updated': 0,
-        'already_pending': 0
-    }
-    
-    print(f"\nAnalyzing {len(data)} tracks...")
-    
-    for i, entry in enumerate(data):
-        spotify = entry.get('spotify', {})
-        song_name = spotify.get('name', 'Unknown')
-        artists = ', '.join(spotify.get('artists', ['Unknown']))
-        
-        # Initialize download_state if missing
-        if 'download_state' not in entry:
-            entry['download_state'] = {
-                "status": "pending",
-                "attempt_count": 0,
-                "failure_count": 0,
-                "last_error": None,
-                "last_attempt": None,
-                "delays_applied": [],
-                "file_path": None,
-                "file_size": None,
-                "completed_at": None
-            }
-        
-        download_state = entry['download_state']
-        current_status = download_state.get('status', 'pending')
-        current_path = download_state.get('file_path')
-        
-        # Untagged files only count if the download is known to have finished
-        found_file = os.path.join(songs_dir, f"{filenames[i]}.mp3")
-        file_status = check_song_file(found_file, spotify)
-        
-        if file_status in (COMPLETE, NO_COVER) or is_own_download(entry, songs_dir, filenames[i]):
-            # File exists and is valid
-            stats['found'] += 1
-            
-            if current_status != 'completed':
-                # Update JSON to reflect completed status
-                download_state['status'] = 'completed'
-                download_state['file_path'] = found_file
-                download_state['file_size'] = os.path.getsize(found_file)
-                download_state['completed_at'] = time.strftime('%Y-%m-%d %H:%M:%S')
-                stats['updated'] += 1
-                print(f"[{i+1}/{len(data)}] Found: {song_name} by {artists}")
-            
-        elif os.path.exists(found_file):
-            # Corrupted, partial, or a different song
-            stats['corrupted'] += 1
-            download_state['status'] = 'pending'
-            download_state['file_path'] = None
-            download_state['last_error'] = 'File corrupted, incomplete or a different song - needs re-download'
-            stats['updated'] += 1
-            print(f"[{i+1}/{len(data)}] Unusable (will re-download): {song_name} by {artists}")
-            
-        else:
-            # File is missing
-            stats['missing'] += 1
-            
-            if current_status == 'pending':
-                stats['already_pending'] += 1
-                print(f"[{i+1}/{len(data)}] Already pending: {song_name} by {artists}")
-            else:
-                # Mark as pending for re-download
-                download_state['status'] = 'pending'
-                download_state['file_path'] = None
-                download_state['last_error'] = 'File missing - needs download'
-                stats['updated'] += 1
-                print(f"[{i+1}/{len(data)}] Missing (will download): {song_name} by {artists}")
-    
-    # Save updated JSON (unless dry run)
-    if not dry_run and stats['updated'] > 0:
-        # Create backup first
-        backup_path = f"{json_path}.backup.{int(time.time())}"
-        shutil.copy2(json_path, backup_path)
-        print(f"\nCreated backup: {backup_path}")
-        
-        # Save updated JSON
-        with open(json_path, 'w', encoding='utf-8') as f:
-            json.dump(data, f, indent=2, ensure_ascii=False)
-        print(f"Updated JSON saved: {json_path}")
-    
+    songs = locked(Path(songs_dir) / "download") if os.path.isdir(songs_dir) else nullcontext()
+    with locked(json_path), songs:
+        data = load_tracks(json_path)
+        stats = {'found': 0, 'missing': 0, 'corrupted': 0, 'updated': 0, 'already_pending': 0}
+        print(f"\nAnalyzing {len(data)} tracks...")
+        for i, (entry, filename) in enumerate(zip(data, assign_filenames(data, songs_dir)), 1):
+            spotify = entry.get('spotify') or {}
+            song = f"{spotify.get('name', 'Unknown')} by {', '.join(spotify.get('artists') or ['Unknown'])}"
+            message = _sync_entry(entry, os.path.join(songs_dir, f"{filename}.mp3"), stats)
+            if message:
+                print(f"[{i}/{len(data)}] {message}: {song}")
+
+        if not dry_run and stats['updated'] > 0:
+            backup_path = f"{json_path}.backup.{int(time.time())}.{uuid.uuid4().hex[:8]}"
+            shutil.copy2(json_path, backup_path)
+            print(f"\nCreated backup: {backup_path}")
+            save_tracks(data, json_path)
+            print(f"Updated JSON saved: {json_path}")
     return stats
+
+def _sync_entry(entry, file_path, stats):
+    """Changes the download state of one song, and counts it. Returns what to show, or None"""
+    download_state = get_download_state(entry)
+    file_status = check_song_file(file_path, entry.get('spotify') or {})
+
+    # Untagged files only count if the download is known to have finished
+    if file_status in (COMPLETE, NO_COVER) or is_own_download(file_path, entry):
+        stats['found'] += 1
+        if download_state['status'] == 'completed':
+            return None
+        download_state.update(status='completed', file_path=file_path, file_size=os.path.getsize(file_path),
+                              completed_at=time.strftime('%Y-%m-%d %H:%M:%S'))
+        stats['updated'] += 1
+        return "Found"
+
+    if file_status == DAMAGED:
+        stats['corrupted'] += 1
+        message, error = "Unusable (will re-download)", 'File corrupted or incomplete - needs re-download'
+    else:
+        stats['missing'] += 1
+        if download_state['status'] == 'pending':
+            stats['already_pending'] += 1
+            return "Already pending"
+        message, error = "Missing (will download)", 'File missing - needs download'
+    download_state.update(status='pending', last_error=error)
+    if file_status != DAMAGED:
+        download_state['file_path'] = None
+    stats['updated'] += 1
+    return message
 
 def print_report(stats: Dict[str, int], dry_run: bool = False):
     """Print sync report"""

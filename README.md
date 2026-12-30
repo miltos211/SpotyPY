@@ -102,7 +102,8 @@ except SpotytError as error:
 ```
 
 `counts` has `success`, `skipped` (already there), `unavailable` (no video was found, or it failed too often), `failed`
-and `metadata_failed` (downloaded, but tags or artwork are missing). The library never prints or asks anything. `download(playlist, on_progress=...)` calls your function after each song,
+and `metadata_failed` (downloaded, but tags or artwork are missing). The library never prints or asks anything. `download(playlist, on_progress=...)`
+calls your function after each song with `(done, total, song, result)`, where `result` is one of those words,
 and `spotyt.log.setup_logging("my_script")` turns on the usual messages.
 
 ## 🔧 Advanced Configuration
@@ -316,7 +317,7 @@ Required only for playlist creation; searching and downloading need no login:
 
 ### Saved logins
 Logins are kept in `~/.spotyt/`, readable only by you. Delete a file there to log in again.
-A Spotify login of an earlier version (`.cache` in the project) is copied there. For YouTube you log in once more;
+A Spotify login of an earlier version (`.cache` in the project) is copied there once. For YouTube you log in once more;
 the old `token.pickle` is no longer used and can be deleted.
 
 ### 3. Directory Structure
@@ -414,6 +415,12 @@ python tools/json_sync.py  # Interactive mode with prompts
 - **Automatic detection** - Resume utilities detect missing/corrupted files
 - **Perfect synchronization** - JSON state updated to match actual files
 - Use resume utilities when downloads are interrupted or files are accidentally deleted
+- Files in the songs folder that aren't certainly this program's are never replaced. The song then gets another name (`Title - Artist.mp3`)
+- Ctrl+C also ends yt-dlp. After `kill -9`, a yt-dlp that was running can finish its current file first; its result is thrown away
+
+**"No video, or it failed too often"**:
+- A video is only used if its title fits, and the artist or the length as well. No song is better than a wrong one
+- Being offline doesn't count as a failure of the song, so the next run tries it again
 
 **Liked songs authentication issues**:
 - Re-authentication automatically triggered when scope changes

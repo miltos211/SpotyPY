@@ -67,7 +67,7 @@ def test_creates_playlist_in_order(enriched, youtube):
     assert youtube.created["snippet"]["title"] == "Mine"
     assert youtube.created["status"] == {"privacyStatus": "unlisted"}
     assert youtube.added == ["video000001", "video000003"]
-    assert result == {"url": "https://www.youtube.com/playlist?list=PL1", "added": 2, "failed": 0, "left": 0}
+    assert result == {"url": "https://www.youtube.com/playlist?list=PL1", "added": 2, "failed": 0, "left": 0, "unmatched": 2}
 
 
 def test_private_by_default(enriched, youtube):

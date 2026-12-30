@@ -30,11 +30,14 @@ def save_tracks(data, path):
     """Writes a temp file of its own first, so an interruption or a second run can't corrupt the JSON. Raises FileError"""
     logger.debug(f"Saving JSON to: {path}")
     temp_path = f"{path}.{uuid.uuid4().hex}.tmp"
+    before = file_version(path)
     try:
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         with state_lock:
             content = json.dumps(data, indent=2, ensure_ascii=False)
         with open(temp_path, "w", encoding="utf-8") as f:
+            if before:
+                os.chmod(temp_path, os.stat(path).st_mode & 0o777)  # a private file stays private
             f.write(content)
         os.replace(temp_path, path)
         logger.debug(f"Successfully saved JSON with {len(data)} entries")
@@ -51,11 +54,11 @@ def remove_temp_files(path):
             file.unlink(missing_ok=True)
 
 def file_version(path):
-    """Changes when the file is saved. None if there is no file"""
+    """Changes when the file is saved. Empty if there is no file"""
     try:
         info = os.stat(path)
     except OSError:
-        return None
+        return ()
     return info.st_mtime_ns, info.st_size, info.st_ino
 
 def get_download_state(entry):
@@ -95,20 +98,23 @@ def should_skip_problem_song(download_state, max_failure_rate=0.8):
     return False
 
 def update_download_state(entry, status, error=None, file_path=None, delay_applied=None):
-    """Update download_state with attempt results"""
+    """Update download_state with attempt results. status: completed, failed, bot_detected, skipped or no_connection"""
     with state_lock:
         return _update_download_state(entry, status, error, file_path, delay_applied)
 
 def _update_download_state(entry, status, error, file_path, delay_applied):
     download_state = get_download_state(entry)
     
-    if status != 'skipped':  # skipping a song is not an attempt
+    if status not in ('skipped', 'no_connection'):  # says nothing about the song
         download_state['attempt_count'] += 1
     download_state['last_attempt'] = time.strftime('%Y-%m-%d %H:%M:%S')
     
     # Update based on status
     if status in ['failed', 'bot_detected']:
         download_state['failure_count'] += 1
+        download_state['last_error'] = error
+        download_state['status'] = 'failed'
+    elif status == 'no_connection':
         download_state['last_error'] = error
         download_state['status'] = 'failed'
     elif status == 'completed':

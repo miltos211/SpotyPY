@@ -18,7 +18,15 @@ def load_songs(path):
         number, problem = next(iter(problems.items()))
         kind = DamagedFile if len(problems) < len(songs) else FileError
         raise kind(f"Song {number} in {path} can't be used: {problem}. Correct or remove it")
+    if any("spotify" in song for song in songs):
+        songs = [song if "spotify" in song else _added_by_hand(song) for song in songs]
     return songs
+
+def _added_by_hand(track):
+    """A song without a search result, in a file of the search. The download searches it"""
+    song = {"spotify": track, "youtube": None, "search_failed": True}
+    get_download_state(song)
+    return song
 
 # These return what is wrong, or None
 

@@ -83,7 +83,7 @@ def test_property_filenames(rows):
     for name, (_, _, recording) in zip(result, rows):
         assert name and name == name.strip() and len(name) <= 110
         assert not set(name) & set('<>:"/\\|?*') and len(name.encode()) <= 220
-        assert owner.setdefault(unicodedata.normalize("NFC", name.lower()), recording) == recording
+        assert owner.setdefault(unicodedata.normalize("NFC", name.casefold()), recording) == recording
 
 
 @pytest.fixture
@@ -121,17 +121,18 @@ def test_check_without_tags(song):
     assert songfiles.check_song_file(str(song), track(1)) == "untagged"
 
 
-@pytest.mark.parametrize("content", [None, b"", b"x" * 1023, b"not audio " * 500], ids=["absent", "empty", "tiny", "junk"])
-def test_check_unusable_files(tmp_path, content):
+@pytest.mark.parametrize("content, expected", [(None, "missing"), (b"", "missing"), (b"x" * 1023, "damaged"), (b"not audio " * 500, "damaged")],
+                         ids=["absent", "empty", "tiny", "junk"])
+def test_check_unusable_files(tmp_path, content, expected):
     path = tmp_path / "bad.mp3"
     if content is not None:
         path.write_bytes(content)
-    assert songfiles.check_song_file(str(path), track(1)) == "missing"
+    assert songfiles.check_song_file(str(path), track(1)) == expected
 
 
 def test_cut_off_file_is_not_a_song(tmp_path):
     """Valid MP3 data, but under 1 KB"""
-    assert songfiles.check_song_file(str(make_mp3(tmp_path / "a.mp3", frames=2)), track(1)) == "missing"
+    assert songfiles.check_song_file(str(make_mp3(tmp_path / "a.mp3", frames=2)), track(1)) == "damaged"
 
 
 def test_missing_ids_never_match(song):

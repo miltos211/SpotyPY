@@ -101,8 +101,8 @@ def test_files_count_even_if_the_json_is_new(run):
 
 def test_interrupted_before_tagging(run):
     """Downloaded, but the run stopped before tags were written"""
-    run.write(entry(1, state={"status": "completed", "file_path": "old/place/Song 1.mp3"}))
-    make_mp3(run.songs / "Song 1.mp3")
+    size = make_mp3(run.songs / "Song 1.mp3").stat().st_size
+    run.write(entry(1, state={"status": "completed", "file_path": "old/place/Song 1.mp3", "file_size": size}))
     assert run()["success"] == 1
     assert run.ytdlp.calls() == [] and run.check() == ["complete"]
 

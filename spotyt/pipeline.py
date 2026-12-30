@@ -87,14 +87,14 @@ class Pipeline:
 
     def export(self, playlist):
         """Step 1: save the songs of a Spotify playlist. Returns a Playlist"""
-        name, playlist_id = self._finder.new_export(playlist)
-        result = self._save_export(Playlist(name, self.folder), get_playlist_tracks(self._spotify, playlist_id))
-        self._finder.remember(name, playlist_id, playlist)
-        return result
+        with self._finder.new_export(playlist) as (name, playlist_id):
+            return self._save_export(Playlist(name, self.folder), get_playlist_tracks(self._spotify, playlist_id))
 
     def export_liked_songs(self, limit=None):
         """Step 1 for the liked songs, newest first. limit: only the first ones, in files of their own"""
         name = os.path.basename(liked_songs_path()[0]) + (f"_first_{limit}" if limit else "")
+        if self._finder.names.owner(name) not in (None, LIKED_SONGS):
+            raise SpotytError(f"The files called {name} belong to a playlist with that name. Move or rename them first")
         result = self._save_export(Playlist(name, self.folder), get_liked_songs(self._spotify, limit=limit))
         if not limit:
             self._finder.names.remember(name, LIKED_SONGS)
@@ -122,8 +122,8 @@ class Pipeline:
     def download(self, playlist, on_progress=None):
         """
         Step 3: download the songs that are missing. One failed song doesn't stop the others.
-        on_progress(done, total, song) is called when a song is finished, with its tags and artwork.
-        Returns how many: {"success", "failed", "skipped", "unavailable", "metadata_failed"}. skipped: already there.
+        on_progress(done, total, song, result) is called when a song is finished, with its tags and artwork.
+        result: one of the words below. Returns how many: {"success", "failed", "skipped", "unavailable", "metadata_failed"}. skipped: already there.
         unavailable: no video was found, or it failed too often. Raises ToolMissing without yt-dlp, ffmpeg or Node.js
         """
         self._check_searched(playlist)
@@ -141,7 +141,8 @@ class Pipeline:
     def push(self, playlist, privacy="private", title=None):
         """
         Step 4: create a playlist on YouTube. privacy: private, unlisted or public.
-        Returns {"url", "added", "failed", "left"}. left: videos that didn't fit in today's quota
+        Returns {"url", "added", "failed", "left", "unmatched"}. left: videos that didn't fit in today's quota.
+        unmatched: songs without a video. Together that is every song
         """
         self._check_searched(playlist)
         video_ids = get_video_ids(playlist.songs)
@@ -151,7 +152,8 @@ class Pipeline:
         url = f"https://www.youtube.com/playlist?list={playlist_id}"
         logger.info(f"✓ Playlist created: {url}")
         added, left = add_videos(self._youtube, playlist_id, video_ids)
-        return {"url": url, "added": added, "failed": len(video_ids) - added - left, "left": left}
+        return {"url": url, "added": added, "failed": len(video_ids) - added - left, "left": left,
+                "unmatched": len(playlist.songs) - len(video_ids)}
 
     # Earlier runs
 
@@ -167,7 +169,8 @@ class Pipeline:
     def earlier_liked_songs(self):
         """What run_liked_songs() would continue: the latest run without a limit. Returns None if there is none"""
         files = [file for file in (self.folder / OUT_FOLDER).glob("liked_songs_*-enriched.json")
-                 if re.fullmatch(r"liked_songs_\d\d-\d\d-\d\d-enriched\.json", file.name)]
+                 if re.fullmatch(r"liked_songs_\d\d-\d\d-\d\d-enriched\.json", file.name)
+                 and self._finder.names.owner(file.name.removesuffix("-enriched.json")) in (None, LIKED_SONGS)]
         if not files:
             return None
         latest = max(files, key=lambda file: file.stat().st_mtime)
@@ -185,6 +188,7 @@ class Pipeline:
         result = Playlist(name, self.folder)
         if not result.export_file.exists():
             raise FileError(f"{name} was not exported yet: there is no {result.export_file}")
+        result.version = file_version(result.enriched_file)
         result.songs = load_songs(str(result.export_file))
         return result
 
@@ -212,6 +216,8 @@ class Pipeline:
             result.custom_enriched_file, result.version = path, version
         elif path != result.export_file:
             result.custom_enriched_file = path.with_name(f"{result.name}-enriched.json")
+        if not result.is_searched:
+            result.version = file_version(result.enriched_file)
         if songs_folder:
             result.custom_songs_folder = Path(songs_folder).expanduser().resolve()
         return result
@@ -229,6 +235,8 @@ class Pipeline:
         except DamagedFile as e:
             raise DamagedFile(f"{e}, or start again with --fresh") from e
         except FileError as e:
+            if isinstance(e.__cause__, OSError):  # maybe it is fine, but can't be read now
+                raise
             logger.warning(str(e))
         return result if result.is_searched else None
 
@@ -240,7 +248,7 @@ class Pipeline:
         with locked(playlist.enriched_file):
             remove_temp_files(playlist.enriched_file)
             current = file_version(playlist.enriched_file)
-            if playlist.version and current and playlist.version != current:
+            if playlist.version is not None and playlist.version != current:
                 raise FileError(f"Another run changed {playlist.enriched_file}. Load it again to continue")
             try:
                 yield
@@ -264,6 +272,7 @@ class Pipeline:
     def _save_export(self, playlist, tracks):
         with locked(playlist.enriched_file):
             save_tracks(tracks, str(playlist.export_file))
+            playlist.version = file_version(playlist.enriched_file)
         playlist.songs = tracks
         logger.info(f"✓ Exported {len(tracks)} songs to {playlist.export_file}")
         return playlist

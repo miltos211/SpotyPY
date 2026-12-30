@@ -71,7 +71,7 @@ def download_sequential(entries, output_dir, json_path=None, on_progress=None):
 def _finish_all(finished, entries, json_path, on_progress):
     """
     Adds the tags and artwork of each download, and saves the progress. finished: yields (index, get_result).
-    on_progress(done, total, entry) is called when nothing is left to do for a song.
+    on_progress(done, total, entry, result) is called when nothing is left to do for a song. result: one of the words below.
     Returns how many songs ended in each way. "skipped": already there. "unavailable": no video, or it failed too often.
     "metadata_failed": downloaded, but the tags or artwork are missing
     """
@@ -79,13 +79,14 @@ def _finish_all(finished, entries, json_path, on_progress):
     for done, (index, get_result) in enumerate(finished, 1):
         result = _get_result(get_result, index, entries)
         if isinstance(result, dict):
-            results[_add_metadata(index, len(entries), result)] += 1
-        else:
-            results[result if result in ("skipped", "unavailable") else "failed"] += 1
+            result = _add_metadata(index, len(entries), result)
+        elif result not in results:
+            result = "failed"
+        results[result] += 1
         if result not in ("skipped", "unavailable"):
             _save_progress(entries, json_path)
         if on_progress:
-            on_progress(done, len(entries), entries[index - 1])
+            on_progress(done, len(entries), entries[index - 1], result)
     if json_path:
         _save_final_state(entries, json_path)
     return results
@@ -112,7 +113,7 @@ def _get_result(get_result, index, entries):
     if isinstance(result, dict):
         logger.info(f"✓ [{index}/{total}] Downloaded: {os.path.basename(result['file_path'])}")
     elif result == "skipped":
-        logger.info(f"⚠ [{index}/{total}] Skipped")
+        logger.info(f"✓ [{index}/{total}] Already there")
     elif result == "unavailable":
         logger.warning(f"⚠ [{index}/{total}] No usable video")
     else:

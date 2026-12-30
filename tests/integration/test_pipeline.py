@@ -123,9 +123,9 @@ def test_progress(pipe, ytdlp_command):
     ytdlp_command.plan({"id-2": {"error": "Video unavailable"}})
     seen = []
     result = pipe.search(pipe.export("jazz"))
-    pipe.download(result, on_progress=lambda done, total, song: seen.append((done, total, song["spotify"]["name"], song["download_state"]["status"])))
+    pipe.download(result, on_progress=lambda done, total, song, result: seen.append((done, total, song["spotify"]["name"], result)))
     assert [s[:2] for s in seen] == [(1, 2), (2, 2)]
-    assert {s[2] for s in seen} == {"Song 1", "Song 2"} and all(s[3] != "pending" for s in seen)
+    assert {s[2:] for s in seen} == {("Song 1", "success"), ("Song 2", "failed")}
     seen.clear()
     pipe.download(result, on_progress=lambda *args: seen.append(args[0]))
     assert seen == [1, 2]
@@ -134,7 +134,7 @@ def test_progress(pipe, ytdlp_command):
 def test_push(pipe, pushed):
     pipe.search(pipe.export("jazz"))
     result = pipe.push(pipe.load("jazz"))
-    assert result == {"url": "https://www.youtube.com/playlist?list=PL1", "added": 1, "failed": 0, "left": 1}
+    assert result == {"url": "https://www.youtube.com/playlist?list=PL1", "added": 1, "failed": 0, "left": 1, "unmatched": 0}
     pipe.push(pipe.load("jazz"), "public", title="My Jazz")
     assert pushed == [("jazz", "private"), ("PL1", ["id-1", "id-2"]), ("My Jazz", "public"), ("PL1", ["id-1", "id-2"])]
 

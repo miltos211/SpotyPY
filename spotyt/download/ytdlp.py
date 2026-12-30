@@ -10,11 +10,17 @@ from spotyt.download.botguard import bot_delay, is_bot_blocked
 from spotyt.download.process import Stopped, run_command
 from spotyt.errors import ToolMissing
 from spotyt.log import get_logger
+from spotyt.recognize import artist_share, is_similar, title_share
 
 # Initialize logger for this module
 logger = get_logger("download")
 
 TOOLS = {"yt-dlp": 'pip install -U "yt-dlp[default]"', "ffmpeg": "https://ffmpeg.org", "node": "https://nodejs.org"}
+
+TRY_LATER = 503  # the status if it failed, but not because of the song
+NOT_THE_SONG = re.compile(
+    r"name resolution|nodename nor servname|getaddrinfo|failed to resolve|no route to host|network is (unreachable|down)"
+    r"|connection (refused|reset|aborted)|timed out|remote end closed|http error (429|5\d\d)|no space left", re.IGNORECASE)
 
 def check_tools():
     """Raises ToolMissing. Without these every song would fail, and be skipped later"""
@@ -43,7 +49,7 @@ def run_yt_dlp(video_url, output_dir, audio_format="mp3", audio_quality="0", cus
         The counts decide how long to wait after a bot check
         stop: Event that ends the download early
 
-    Returns {"status": 200, "path": ...} or {"status": 404 or 500, "error": ...}. Raises ToolMissing
+    Returns {"status": 200, "path": ...} or {"status": 404, 500 or TRY_LATER, "error": ...}. Raises ToolMissing
     """
     check_tools()
     try:
@@ -150,6 +156,9 @@ def _wait_after_bot_check(stderr, delay, stop=None):
 
 def _explain_failure(stderr):
     message = stderr.lower()
+    if NOT_THE_SONG.search(message):
+        logger.warning("No connection to YouTube, or no space left. The next run tries this song again")
+        return {"status": TRY_LATER, "error": f"Connection or disk problem: {stderr}"}
     if "video unavailable" in message:
         logger.warning("Video unavailable detected")
         return {"status": 500, "error": f"Video unavailable: {stderr}"}
@@ -183,7 +192,7 @@ def find_lyrics_video(song_name, artist_name, expected_duration=None, stop=None)
         for query in search_queries:
             if stop and stop.is_set():
                 return None
-            video_id = search_youtube_for_lyrics(query, expected_duration, stop)
+            video_id = search_youtube_for_lyrics(query, song_name, artist_name, expected_duration, stop)
             if video_id:
                 return video_id
                 
@@ -193,8 +202,8 @@ def find_lyrics_video(song_name, artist_name, expected_duration=None, stop=None)
         logger.warning(f"Error finding lyrics video for '{song_name}' by '{artist_name}': {e}")
         return None
 
-def search_youtube_for_lyrics(query, expected_duration=None, stop=None):
-    """Returns the ID of the first lyrics video with about the expected length in seconds, or None"""
+def search_youtube_for_lyrics(query, song_name, artist_name, expected_duration=None, stop=None):
+    """Returns the ID of the first lyrics video of this song with about the expected length in seconds, or None"""
     search_cmd = [
         "yt-dlp",
         "--get-id",
@@ -215,9 +224,15 @@ def search_youtube_for_lyrics(query, expected_duration=None, stop=None):
         return None
     lines = result.stdout.strip().split('\n')  # title, ID, duration, title, ID, duration, ...
     for title, video_id, duration in zip(lines[0::3], lines[1::3], lines[2::3]):
-        if "lyric" in title.lower() and _duration_fits(duration, expected_duration):
+        if _is_lyrics_video(title, song_name, artist_name) and _duration_fits(duration, expected_duration):
             return video_id
     return None
+
+def _is_lyrics_video(title, song_name, artist_name):
+    """The song and the artist have to be in the title. One of them can be in another alphabet, which can't be compared"""
+    same_song = is_similar(title_share(song_name, title), song_name, title)
+    same_artist = is_similar(artist_share(artist_name.split(", "), title), artist_name, title)
+    return "lyric" in title.lower() and False not in (same_song, same_artist) and True in (same_song, same_artist)
 
 def _duration_fits(duration, expected):
     """Also if one of them is unknown"""

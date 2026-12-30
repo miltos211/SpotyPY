@@ -5,19 +5,17 @@
 
 [function_lines]
 "spotyt/audio/tagger.py::tag_from_enriched" = 102
-"spotyt/audio/tagger.py::tag_mp3" = 214
-"tools/json_sync.py::sync_json_with_mp3s" = 102
+"spotyt/audio/tagger.py::tag_mp3" = 213
 
 [complexity]
 "spotyt/audio/tagger.py::tag_from_enriched" = 25
 "spotyt/audio/tagger.py::tag_mp3" = 50
-"tools/json_sync.py::sync_json_with_mp3s" = 11
 
 [library_prints]
 
 [script_prints]
 "tools/json_cleaner.py" = 3
-"tools/json_sync.py" = 26
+"tools/json_sync.py" = 23
 "tools/json_sync_batch.py" = 14
 
 [library_prompts]

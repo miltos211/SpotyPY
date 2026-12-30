@@ -7,6 +7,7 @@ import socket
 import stat
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -109,7 +110,7 @@ def web(monkeypatch):
 
     artwork = modules.load("artwork")
     monkeypatch.setattr(artwork.requests, "get", get)
-    monkeypatch.setattr(artwork.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(artwork, "time", SimpleNamespace(sleep=lambda seconds: None))  # only there, not everywhere
     return fake
 
 

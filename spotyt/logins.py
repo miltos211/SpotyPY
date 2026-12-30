@@ -25,11 +25,17 @@ def save_login(path, text):
         Path(temp_path).unlink(missing_ok=True)
 
 def take_over(old, new):
-    """Copies the login of an earlier version, if it is the user's own. Without one, the user has to log in"""
+    """
+    Copies the login of an earlier version, if it is the user's own. Only once, so that deleting the new one is enough
+    to log out. Without one, the user has to log in
+    """
+    done = new.with_suffix(".copied")
     try:
-        if new.exists() or not old.is_file() or (hasattr(os, "getuid") and old.stat().st_uid != os.getuid()):
+        if done.exists() or new.exists() or not old.is_file() or (hasattr(os, "getuid") and old.stat().st_uid != os.getuid()):
             return
+        old.chmod(0o600)
         save_login(new, old.read_text(encoding="utf-8"))
+        done.touch()
         logger.info(f"The login in {old} was copied to {new}")
     except (OSError, ValueError) as e:
         logger.warning(f"Can't use the earlier login in {old}: {e}")

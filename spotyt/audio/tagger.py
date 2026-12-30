@@ -3,8 +3,9 @@ import re
 from mutagen.easyid3 import EasyID3
 from mutagen.id3 import ID3
 from mutagen.mp3 import MP3
-from spotyt.audio.files import edit_copy, own_id
+from spotyt.audio.files import edit_copy
 from spotyt.log import get_logger
+from spotyt.recognize import own_id
 
 logger = get_logger('tagger')
 
@@ -109,7 +110,6 @@ def tag_mp3(file_path, metadata):
         try:
             audio.delete()
             audio.save()
-            logger.debug(f"Successfully deleted existing tags")
         except Exception as e:
             logger.error(f"Failed to delete existing tags: {e}")
             return { "status": 400, "error": f"Failed to delete tags: {e}" }

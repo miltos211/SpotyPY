@@ -21,7 +21,8 @@ def read(tmp_path):
 
 
 def test_good_files_are_not_changed(read):
-    assert read(entry(1), track(2), entry(3, video_id=None)) == [entry(1), track(2), entry(3, video_id=None)]
+    assert read(entry(1), entry(3, video_id=None)) == [entry(1), entry(3, video_id=None)]
+    assert read(track(1), track(2)) == [track(1), track(2)]
     assert read() == []
 
 
@@ -73,3 +74,19 @@ def test_damaged_run_is_not_replaced(read, tmp_path):
         read(entry(1), {"spotify": None})
     with pytest.raises(errors.DamagedFile, match="Song 2.*--fresh"):
         Pipeline(tmp_path).run("jazz")
+
+
+def test_song_added_by_hand(read, tmp_path):
+    """It was the reason to replace the whole file"""
+    assert read(entry(1), track(2))[1] == {**entry(2, video_id=None), "search_failed": True}
+    assert len(Pipeline(tmp_path).earlier_run("jazz").songs) == 2
+
+
+def test_file_that_cannot_be_read_now(read, tmp_path):
+    read(entry(1))
+    file = tmp_path / "out" / "jazz-enriched.json"
+    file.chmod(0)
+    with pytest.raises(errors.FileError, match="Permission denied"):
+        Pipeline(tmp_path).run("jazz")
+    file.chmod(0o600)
+    assert json.loads(file.read_text()) == [entry(1)]

@@ -47,6 +47,17 @@ def test_take_over(path, tmp_path):
     assert path.read_text() == "first" and mode(path) == 0o600
 
 
+def test_deleted_login_does_not_come_back(path, tmp_path):
+    old = tmp_path / ".cache"
+    old.write_text("login")
+    old.chmod(0o644)
+    logins.take_over(old, path)
+    assert mode(old) == 0o600
+    path.unlink()
+    logins.take_over(old, path)
+    assert not path.exists()
+
+
 def test_somebody_elses_login_is_not_used(path, tmp_path, monkeypatch):
     (tmp_path / ".cache").write_text("theirs")
     monkeypatch.setattr(logins.os, "getuid", lambda: -5)

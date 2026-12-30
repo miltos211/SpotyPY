@@ -146,17 +146,22 @@ def test_order_and_pairing(enrich):
     assert [r["youtube"]["id"]["videoId"] for r in result] == [f"id of Artist {n} Song {n}" for n in range(30)]
 
 
+def test_unusable_thumbnail_is_left_out():
+    images = [{}, None, {"url": "x"}]
+    assert list(matching.to_youtube_format(hit(thumbnails=images))["snippet"]["thumbnails"]) == ["high"]
+
+
 def test_one_bad_track_does_not_stop_threads():
-    yt = FakeMusic(songs=lambda query: [hit(thumbnails=[{}] if "Song 1" in query else [])])
+    yt = FakeMusic(songs=lambda query: [hit(thumbnails=5 if "Song 1" in query else [])])
     result = ENRICHERS["threaded"]([track(1), track(2)], yt)
     assert [bool(r["youtube"]) for r in result] == [False, True]
 
 
 def test_one_bad_track_does_not_stop_sequential():
-    yt = FakeMusic(songs=lambda query: [hit(thumbnails=[{}] if "Song 1" in query else [])])
+    yt = FakeMusic(songs=lambda query: [hit(thumbnails=5 if "Song 1" in query else [])])
     result = ENRICHERS["sequential"]([track(1), track(2)], yt)
     assert [bool(r["youtube"]) for r in result] == [False, True]
-    assert result[0]["download_state"] == FRESH_STATE
+    assert result[0]["download_state"] == FRESH_STATE and result[0]["search_failed"] and "search_failed" not in result[1]
 
 
 class TestConnection:
