@@ -35,9 +35,9 @@ def test_whole_pipeline(tmp_path, monkeypatch, web, ytdlp_command):
     pipeline, youtube = load("pipeline"), FakeYouTube()
     songs = [spotify_item(n, name=name) for n, name in enumerate(["Hello", "Hello", "Ζορμπάς/2"], 1)]
     monkeypatch.setattr(load("music").time, "sleep", lambda s: None)
-    monkeypatch.setattr(pipeline, "connect_spotify", lambda: FakeSpotify(songs))
+    monkeypatch.setattr(pipeline, "connect_spotify", lambda login_file: FakeSpotify(songs))
     monkeypatch.setattr(pipeline, "connect_youtube_music", lambda: FakeMusic(songs=lambda query: [hit(f"vid{query.split()[1]}", " ".join(query.split()[2:]), artists=[{"name": f"Artist {query.split()[1]}"}])]))
-    monkeypatch.setattr(pipeline, "connect_youtube", lambda: youtube)
+    monkeypatch.setattr(pipeline, "connect_youtube", lambda login_file: youtube)
 
     pipe = pipeline.Pipeline()
     playlist, _ = pipe.run(ID)

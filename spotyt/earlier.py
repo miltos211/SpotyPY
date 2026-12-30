@@ -1,0 +1,64 @@
+"""The files of earlier runs: finding and reading them. Raises FileError."""
+from pathlib import Path
+
+from spotyt.config import OUT_FOLDER
+from spotyt.errors import DamagedFile, FileError
+from spotyt.log import get_logger
+from spotyt.models import Playlist
+from spotyt.songs import load_songs
+from spotyt.store import file_version
+
+logger = get_logger("pipeline")
+
+def find_files(folder, searched=True):
+    """The JSON files in out/, newest first. searched: with videos, otherwise as exported"""
+    out = folder / OUT_FOLDER
+    files = [file for pattern in ("*.json", "liked_songs_*/liked_songs_*.json") for file in out.glob(pattern)
+             if file.stem.endswith("-enriched") == searched]
+    return sorted(files, key=lambda file: file.stat().st_mtime, reverse=True)
+
+def open_playlist(path, folder, songs_folder=None):
+    """See Pipeline.open_file()"""
+    path = Path(path).expanduser().resolve()
+    version = file_version(path)
+    songs = load_songs(str(path))
+    if not songs:
+        raise FileError(f"No songs in {path}")
+    result = Playlist(path.stem.removesuffix("-enriched"), folder, songs)
+    if result.name in ("", ".", ".."):
+        raise FileError(f"Please rename {path}: its songs can't get a folder with that name")
+    if result.is_searched:
+        result.custom_enriched_file, result.version = path, version
+    elif path != result.export_file:
+        result.custom_enriched_file = path.with_name(f"{result.name}-enriched.json")
+    if not result.is_searched:
+        result.version = file_version(result.enriched_file)
+    if songs_folder:
+        result.custom_songs_folder = Path(songs_folder).expanduser().resolve()
+    return result
+
+def read_export(playlist):
+    """Fills in its songs as they were exported"""
+    if not playlist.export_file.exists():
+        raise FileError(f"{playlist.name} was not exported yet: there is no {playlist.export_file}")
+    playlist.version = file_version(playlist.enriched_file)
+    playlist.songs = load_songs(str(playlist.export_file))
+    return playlist
+
+def read_enriched(playlist):
+    """
+    Fills in its songs with their videos. Returns None if there is no usable earlier run.
+    Raises DamagedFile if only some of its songs are unusable
+    """
+    if not playlist.enriched_file.exists():
+        return None
+    try:
+        playlist.version = file_version(playlist.enriched_file)
+        playlist.songs = load_songs(str(playlist.enriched_file))
+    except DamagedFile as e:
+        raise DamagedFile(f"{e}, or start again with --fresh") from e
+    except FileError as e:
+        if isinstance(e.__cause__, OSError):  # maybe it is fine, but can't be read now
+            raise
+        logger.warning(str(e))
+    return playlist if playlist.is_searched else None

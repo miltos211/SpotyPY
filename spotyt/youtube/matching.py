@@ -7,18 +7,17 @@ from typing import Any, Dict, List, Optional
 
 from ytmusicapi import YTMusic
 
-from spotyt.config import DEFAULT_THREADS, PAUSE_BETWEEN_SEARCHES
+from spotyt.config import DEFAULT_THREADS
 from spotyt.errors import YouTubeError
 from spotyt.log import get_logger
 from spotyt.recognize import recording_id
+from spotyt.settings import Search
 from spotyt.store import get_download_state
 from spotyt.threads import as_finished, worker_pool
 from spotyt.youtube.candidates import best_video
 from spotyt.youtube.music import search_music
 
 logger = get_logger("matching")
-
-MAX_CANDIDATES = 5  # YouTube sorts them, so later ones are rarely better
 
 def build_search_query(track: Dict[str, Any]) -> str:
     """Build search query from Spotify track data"""
@@ -94,7 +93,7 @@ def create_entry(track: Dict[str, Any], youtube: Optional[Dict[str, Any]] = None
     get_download_state(entry)  # adds an empty one
     return entry
 
-def match_track(yt: YTMusic, track: Dict[str, Any], index: int, total: int) -> Dict[str, Any]:
+def match_track(yt: YTMusic, track: Dict[str, Any], index: int, total: int, settings: Search = Search()) -> Dict[str, Any]:
     """Find the video for one track (thread-safe). Raises YouTubeError if the search fails"""
     logger.info(f"[{index}/{total}] {track.get('name', 'Unknown')} by {', '.join(track.get('artists', ['Unknown']))}")
 
@@ -103,8 +102,9 @@ def match_track(yt: YTMusic, track: Dict[str, Any], index: int, total: int) -> D
         logger.warning("    Could not build search query")
         return create_entry(track)
 
-    videos = [result for result in search_music(yt, query, max_results=MAX_CANDIDATES) if _video_id(result)]
-    video = best_video(track, videos[:MAX_CANDIDATES])
+    results = search_music(yt, query, settings.candidates, settings.pause)
+    videos = [result for result in results if _video_id(result)]
+    video = best_video(track, videos[:settings.candidates], settings.length_difference)
     if not video:
         logger.warning(f"    None of the {len(videos)} videos found is this song" if videos else "    No results found")
         return create_entry(track)
@@ -116,10 +116,10 @@ def match_track(yt: YTMusic, track: Dict[str, Any], index: int, total: int) -> D
 def _match_unless_stopped(stop, *args):
     return None if stop.is_set() else _match_safely(*args)
 
-def _match_safely(yt, track, index, total):
+def _match_safely(yt, track, index, total, settings):
     """One bad song doesn't stop the others. "search_failed" marks songs worth another try, see search_again()"""
     try:
-        return match_track(yt, track, index, total)
+        return match_track(yt, track, index, total, settings)
     except YouTubeError as e:
         logger.error(f"[{index}/{total}] {e}")
     except Exception as e:
@@ -176,7 +176,8 @@ def search_again(entries, match):
         entry.pop("search_failed", None)
         entry.update({key: new[key] for key in ("youtube", "search_failed") if key in new})
 
-def match_threaded(tracks: List[Dict[str, Any]], yt: YTMusic, max_workers: int = DEFAULT_THREADS) -> List[Dict[str, Any]]:
+def match_threaded(tracks: List[Dict[str, Any]], yt: YTMusic, max_workers: int = DEFAULT_THREADS,
+                   settings: Search = Search()) -> List[Dict[str, Any]]:
     """Find the videos for all tracks, several at the same time. Keeps the order"""
     total = len(tracks)
     logger.info(f"Processing {total} tracks with {max_workers} concurrent threads")
@@ -184,19 +185,19 @@ def match_threaded(tracks: List[Dict[str, Any]], yt: YTMusic, max_workers: int =
     results = {}
     stop = Event()
     with worker_pool(max_workers, on_stop=stop.set) as executor:
-        futures = {executor.submit(_match_unless_stopped, stop, yt, track, index, total): index
+        futures = {executor.submit(_match_unless_stopped, stop, yt, track, index, total, settings): index
                    for index, track in enumerate(tracks, 1)}
         for future in as_finished(futures):
             results[futures[future]] = future.result()
 
     return [results[index] for index in range(1, total + 1)]
 
-def match_sequential(tracks: List[Dict[str, Any]], yt: YTMusic) -> List[Dict[str, Any]]:
+def match_sequential(tracks: List[Dict[str, Any]], yt: YTMusic, settings: Search = Search()) -> List[Dict[str, Any]]:
     """Find the videos for all tracks, one by one"""
     entries = []
     total = len(tracks)
     for index, track in enumerate(tracks, 1):
-        entries.append(_match_safely(yt, track, index, total))
+        entries.append(_match_safely(yt, track, index, total, settings))
         if index < total:
-            time.sleep(PAUSE_BETWEEN_SEARCHES)  # be respectful to the service
+            time.sleep(settings.pause)  # be respectful to the service
     return entries

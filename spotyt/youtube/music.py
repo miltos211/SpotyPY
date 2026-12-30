@@ -6,9 +6,10 @@ from typing import Any, Dict, List
 
 from ytmusicapi import YTMusic
 
-from spotyt.config import HEADERS_FILE, PAUSE_BETWEEN_SEARCHES
+from spotyt.config import HEADERS_FILE
 from spotyt.errors import YouTubeError
 from spotyt.log import get_logger
+from spotyt.settings import Search
 
 logger = get_logger("music")
 
@@ -38,14 +39,14 @@ def connect_youtube_music() -> YTMusic:
     except Exception as e:
         raise YouTubeError(f"Can't reach YouTube Music: {e}") from e
 
-def search_music(yt: YTMusic, query: str, max_results: int = 5) -> List[Dict[str, Any]]:
-    """Search for songs, or for anything if there are none. Raises YouTubeError if the search fails"""
+def search_music(yt: YTMusic, query: str, max_results: int = Search.candidates, pause: float = Search.pause) -> List[Dict[str, Any]]:
+    """Search for songs, or for anything if there are none. pause: see _request(). Raises YouTubeError if the search fails"""
     try:
         # Songs are more accurate than videos
-        results = _request(yt.search, query, filter="songs", limit=max_results)
+        results = _request(yt.search, query, pause, filter="songs", limit=max_results)
         if not results:
             logger.debug(f"No songs found for '{query}', trying general search")
-            results = _request(yt.search, query, limit=max_results)
+            results = _request(yt.search, query, pause, limit=max_results)
 
         logger.debug(f"Found {len(results)} results for '{query}'")
         return results
@@ -57,13 +58,13 @@ def search_music(yt: YTMusic, query: str, max_results: int = 5) -> List[Dict[str
             logger.warning("Empty search query provided")
         raise YouTubeError(f"YouTube Music search failed for '{query}': {type(e).__name__}: {e}") from e
 
-def _request(func, query, **options):
-    """Call YouTube Music, with a short pause between calls. All threads share the pause"""
+def _request(func, query, pause=Search.pause, **options):
+    """Call YouTube Music, at least pause seconds after the last call. All threads share the pause"""
     global last_request_time
     name = getattr(func, '__name__', str(func))
 
     with rate_limit_lock:
-        wait = PAUSE_BETWEEN_SEARCHES - (time.time() - last_request_time)
+        wait = pause - (time.time() - last_request_time)
         if wait > 0:
             time.sleep(wait)
         last_request_time = time.time()

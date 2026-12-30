@@ -10,12 +10,13 @@ from spotyt.config import DEFAULT_THREADS
 from spotyt.download.worker import add_tags_and_artwork, download_song, get_song_names
 from spotyt.errors import FileError, SpotytError
 from spotyt.log import get_logger
+from spotyt.settings import Download
 from spotyt.store import get_download_state, save_tracks
 from spotyt.threads import as_finished, worker_pool
 
 logger = get_logger("download")
 
-def create_shared_context(entries, thread_count, output_dir=None):
+def create_shared_context(entries, thread_count, output_dir=None, settings=Download()):
     """State shared by all download workers"""
     if output_dir:
         remove_leftovers(output_dir)
@@ -24,6 +25,7 @@ def create_shared_context(entries, thread_count, output_dir=None):
         get_download_state(entry)
     return {
         'thread_count': thread_count,
+        'settings': settings,
         'batch_failures': 0,
         'batch_attempts': 0,
         'lock': threading.Lock(),
@@ -33,9 +35,10 @@ def create_shared_context(entries, thread_count, output_dir=None):
         'cancelled': threading.Event()
     }
 
-def download_threaded(entries, output_dir, max_workers=DEFAULT_THREADS, json_path=None, on_progress=None, covers=None):
+def download_threaded(entries, output_dir, max_workers=DEFAULT_THREADS, json_path=None, on_progress=None, covers=None,
+                      settings=Download()):
     """Download several songs at the same time. See _finish_all() for on_progress, covers and the result"""
-    shared_context = create_shared_context(entries, max_workers, output_dir)
+    shared_context = create_shared_context(entries, max_workers, output_dir, settings)
     _log_songs(entries)
     total = len(entries)
 
@@ -55,9 +58,9 @@ def download_threaded(entries, output_dir, max_workers=DEFAULT_THREADS, json_pat
         _save_progress(entries, json_path)  # Include downloads that were still finishing
         raise
 
-def download_sequential(entries, output_dir, json_path=None, on_progress=None, covers=None):
+def download_sequential(entries, output_dir, json_path=None, on_progress=None, covers=None, settings=Download()):
     """Download the songs one by one. See _finish_all() for on_progress, covers and the result"""
-    shared_context = create_shared_context(entries, 1, output_dir)
+    shared_context = create_shared_context(entries, 1, output_dir, settings)
     _log_songs(entries)
     total = len(entries)
     logger.info(f"Downloading {total} tracks sequentially...")

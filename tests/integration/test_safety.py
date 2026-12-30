@@ -152,6 +152,6 @@ def test_file_names_that_are_no_folder(pipe, tmp_path, name):  # noqa: F811
 def test_percent_signs(tmp_path, name):
     from yt_dlp import YoutubeDL
     folder = tmp_path / "5%% off"
-    command = ytdlp._build_command("url", str(folder), "mp3", "0", name)
+    command = ytdlp._build_command("url", str(folder), "mp3", name, load("settings").Download())
     with YoutubeDL({"outtmpl": command[command.index("-o") + 1], "quiet": True}) as real:
         assert real.prepare_filename({"id": "1", "title": "Else", "ext": "mp3"}) == str(folder / f"{name}.mp3")

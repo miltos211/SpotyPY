@@ -102,13 +102,14 @@ def _fetch_audio(song_data, filename):
         "song_failure_count": download_state['failure_count'],
         "song_attempt_count": download_state['attempt_count'],
         "stop": shared_context['cancelled'],
+        "settings": shared_context['settings'],
     }
     result = _run_download(entry, video_id, options)
 
     if _was_stopped(shared_context, result):
         return "cancelled"
 
-    if result["status"] == 500:  # Blocked or broken, but not private or missing
+    if result["status"] == 500 and shared_context['settings'].lyrics_fallback:  # Blocked or broken, but not private or missing
         result = _try_lyrics_video(song_data, options) or result
         if _was_stopped(shared_context, result):
             return "cancelled"
@@ -148,7 +149,8 @@ def _try_lyrics_video(song_data, options):
     logger.info(f"[{index}/{total}] Searching for lyrics video fallback...")
 
     video_id = find_lyrics_video(song_name=title, artist_name=artists,
-                                 expected_duration=get_song_duration_seconds(entry), stop=shared_context['cancelled'])
+                                 expected_duration=get_song_duration_seconds(entry), stop=shared_context['cancelled'],
+                                 timeout=shared_context['settings'].lyrics_timeout)
     if shared_context['cancelled'].is_set():
         return None
     if not video_id:

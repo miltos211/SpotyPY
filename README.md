@@ -127,6 +127,32 @@ pipeline.update_covers(pipeline.load("My Playlist"))
 cover = CoverFinder(sizes=(300,)).find(song)      # one song of playlist.songs. None if there is no cover
 ```
 
+### Settings for searching, downloading and logins
+
+Everything is optional. These are the usual values:
+
+```python
+from spotyt import Download, Pipeline, Search
+
+pipeline = Pipeline(
+    search=Search(
+        length_difference=5,    # seconds a video can be longer or shorter and still count as the same length
+        candidates=5,           # how many videos are compared
+        pause=0.1),             # seconds between searches
+    download=Download(
+        quality=0,              # MP3 quality from 0 (best) to 10 (smallest files), or a bitrate such as "192K"
+        speed_limit=1,          # MB per second for each song, None for no limit
+        sleep=(5, 15),          # random wait before each download, in seconds
+        timeout=300,            # seconds for one download, with its wait
+        lyrics_fallback=True,   # look for a lyrics video if the video doesn't work
+        lyrics_timeout=30),     # seconds for each search for one
+    login_folder="~/.spotyt")   # where the logins are saved
+```
+
+- Shorter waits and higher speeds make it more likely that YouTube blocks you
+- Songs that are already downloaded stay as they are, also with another `quality`
+- Other search settings only change something after a new search: `pipeline.run("My Playlist", fresh=True)`
+
 ## 🔧 Advanced Configuration
 
 ### Debug Logging

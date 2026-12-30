@@ -213,12 +213,12 @@ class TestLyricsSearch:
 
     def test_tries_other_wordings(self, monkeypatch):
         queries = []
-        monkeypatch.setattr(ytdlp, "search_youtube_for_lyrics", lambda q, song, artist, d, stop: queries.append(q) or (len(queries) == 3 and "id"))
+        monkeypatch.setattr(ytdlp, "search_youtube_for_lyrics", lambda q, song, artist, d, stop, timeout: queries.append(q) or (len(queries) == 3 and "id"))
         assert ytdlp.find_lyrics_video("Don't Stop!", "Queen", 100) == "id"
         assert queries == ["Queen Dont Stop lyrics", "Queen Dont Stop lyric video", "Dont Stop Queen lyrics"]
 
     def test_gives_up(self, monkeypatch):
-        monkeypatch.setattr(ytdlp, "search_youtube_for_lyrics", lambda q, song, artist, d, stop: None)
+        monkeypatch.setattr(ytdlp, "search_youtube_for_lyrics", lambda q, song, artist, d, stop, timeout: None)
         assert ytdlp.find_lyrics_video("a", "b") is None
         assert ytdlp.find_lyrics_video(None, "b") is None
 

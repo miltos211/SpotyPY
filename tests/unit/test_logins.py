@@ -28,6 +28,16 @@ def test_only_the_user_can_read_them(path):
     assert os.listdir(path.parent) == ["youtube.json"]
 
 
+def test_folder_of_another_program(tmp_path):
+    """Only a new one is made private, the login in it always"""
+    theirs, new = tmp_path / "theirs", tmp_path / "new"
+    theirs.mkdir()
+    theirs.chmod(0o755)
+    for folder, expected in ((theirs, 0o755), (new, 0o700)):
+        logins.save_login(folder / "youtube.json", "secret")
+        assert (mode(folder), mode(folder / "youtube.json")) == (expected, 0o600)
+
+
 def test_failed_save_keeps_the_old_login(path, monkeypatch):
     logins.save_login(path, "old")
     monkeypatch.setattr(logins.os, "replace", lambda *a: 1 / 0)

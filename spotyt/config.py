@@ -1,4 +1,4 @@
-"""Settings of the pipeline. The yt-dlp options are in download/ytdlp.py."""
+"""Settings of the pipeline. Those for searching and downloading are in settings.py."""
 from pathlib import Path
 
 from dotenv import find_dotenv, load_dotenv
@@ -19,11 +19,6 @@ HEADERS_FILE = "headers_auth.json"  # YouTube Music, optional. Made with: ytmusi
 # Songs handled at the same time. 0 means one by one
 DEFAULT_THREADS = 3
 MAX_THREADS = 8
-
-# Seconds
-PAUSE_BETWEEN_SEARCHES = 0.1
-DOWNLOAD_TIMEOUT = 300
-LYRICS_SEARCH_TIMEOUT = 30
 
 def load_env():
     """Reads the app settings from .env: in the current folder or above it, then in the project. Existing values win"""

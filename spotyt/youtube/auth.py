@@ -18,16 +18,17 @@ SCOPES = ["https://www.googleapis.com/auth/youtube"]
 def is_usable(creds):
     return bool(creds and creds.valid)
 
-def connect_youtube():
+def connect_youtube(login_file=None):
     """Returns a YouTube API client. Uses the saved login if there is one, otherwise opens the browser.
-    Raises LoginError or YouTubeError"""
+    login_file: where the login is saved. Default: in ~/.spotyt. Raises LoginError or YouTubeError"""
     logger.debug("Initializing YouTube Data API client")
-    creds = _load_token()
+    login_file = login_file or YOUTUBE_LOGIN
+    creds = _load_token(login_file)
     if not is_usable(creds):
         _refresh(creds)
         if not is_usable(creds):
             creds = _login()
-        _save_token(creds)
+        _save_token(creds, login_file)
 
     logger.debug("Building YouTube Data API v3 client")
     try:
@@ -37,15 +38,15 @@ def connect_youtube():
     except Exception as e:
         raise YouTubeError(f"Failed to create YouTube API client: {type(e).__name__}: {e}") from e
 
-def _load_token():
+def _load_token(login_file):
     """Returns None if there is no saved login"""
-    if not YOUTUBE_LOGIN.exists():
+    if not login_file.exists():
         logger.debug("No existing YouTube token found - will need OAuth authentication")
         return None
 
-    logger.debug(f"Loading existing YouTube token from: {YOUTUBE_LOGIN}")
+    logger.debug(f"Loading existing YouTube token from: {login_file}")
     try:
-        creds = Credentials.from_authorized_user_file(str(YOUTUBE_LOGIN), SCOPES)
+        creds = Credentials.from_authorized_user_file(str(login_file), SCOPES)
         logger.debug("YouTube token loaded successfully")
         return creds
     except Exception as e:
@@ -96,10 +97,10 @@ def _get_client_config():
         }
     }
 
-def _save_token(creds):
-    logger.debug(f"Saving YouTube token to: {YOUTUBE_LOGIN}")
+def _save_token(creds, login_file):
+    logger.debug(f"Saving YouTube token to: {login_file}")
     try:
-        save_login(YOUTUBE_LOGIN, creds.to_json())
+        save_login(login_file, creds.to_json())
         logger.info("YouTube token saved successfully")
     except Exception as e:
         logger.error(f"Failed to save YouTube token: {type(e).__name__}: {e}")

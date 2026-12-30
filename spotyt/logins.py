@@ -8,10 +8,12 @@ from spotyt.log import get_logger
 logger = get_logger("logins")
 
 def private_folder(path):
-    """Creates the folder of a login. Raises OSError"""
+    """Creates the folder of a login. A folder that somebody else made keeps its permissions. Raises OSError"""
     folder = Path(path).parent
+    is_ours = not folder.exists() or folder.name == ".spotyt"
     folder.mkdir(parents=True, exist_ok=True)
-    folder.chmod(0o700)
+    if is_ours:
+        folder.chmod(0o700)
 
 def save_login(path, text):
     """Raises OSError"""

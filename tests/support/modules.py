@@ -14,6 +14,8 @@ MODULES = {
     # Library
     "pipeline": "spotyt.pipeline",
     "models": "spotyt.models",
+    "settings": "spotyt.settings",
+    "earlier": "spotyt.earlier",
     "spotify_auth": "spotyt.spotify.auth",
     "spotify_api": "spotyt.spotify.api",
     "spotify_playlists": "spotyt.spotify.playlists",

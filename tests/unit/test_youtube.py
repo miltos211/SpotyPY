@@ -71,6 +71,14 @@ def test_unrefreshable_token(google):
     assert len(google.logins) == 1
 
 
+def test_login_in_another_place(google, tmp_path):
+    save(google.token, "the usual one")
+    other = tmp_path / "other" / "youtube.json"
+    for _ in range(2):
+        assert auth.connect_youtube(other)[2].valid
+    assert len(google.logins) == 1 and other.exists() and google.token.read_text() == "the usual one"
+
+
 def test_corrupt_token_means_new_login(google):
     save(google.token, "garbage")
     auth.connect_youtube()
@@ -101,8 +109,8 @@ def test_unsaved_token_is_not_fatal(google, monkeypatch):
 def test_real_credentials_survive_saving():
     """With Google's own class, which the other tests replace"""
     creds = auth.Credentials("token", refresh_token="r", token_uri="https://t", client_id="c", client_secret="s", scopes=auth.SCOPES)
-    auth._save_token(creds)
-    assert (auth._load_token().refresh_token, auth._load_token().token) == ("r", "token")
+    auth._save_token(creds, auth.YOUTUBE_LOGIN)
+    assert (auth._load_token(auth.YOUTUBE_LOGIN).refresh_token, auth._load_token(auth.YOUTUBE_LOGIN).token) == ("r", "token")
 
 
 def test_login_file_of_an_earlier_version_is_never_opened(google, tmp_path):

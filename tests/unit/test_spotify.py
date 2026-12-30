@@ -233,6 +233,17 @@ class TestAuth:
         assert (login.requests, login.saved()) == (["refresh_token"], "new")
         assert auth.OLD_SPOTIFY_LOGIN.exists()
 
+    def test_login_in_another_place(self, login, tmp_path):
+        """The login of an earlier version isn't used there: it could be another account"""
+        auth.OLD_SPOTIFY_LOGIN.parent.mkdir()
+        auth.OLD_SPOTIFY_LOGIN.write_text(login.cache.read_text())
+        other = tmp_path / "other" / "spotify.json"
+        auth.connect_spotify(other)
+        assert not other.exists() and login.requests == []
+        other.write_text(login.cache.read_text())
+        auth.connect_spotify(other)
+        assert json.loads(other.read_text())["access_token"] == "new" and login.saved() == "old"
+
     @pytest.mark.parametrize("address", ["https://example.com/callback", "http://127.0.0.1/callback"])
     def test_never_asks_in_the_terminal(self, login, monkeypatch, address):
         monkeypatch.undo()

@@ -10,12 +10,13 @@ from spotyt.audio.artwork import replace_covers
 from spotyt.audio.covers import CoverFinder
 from spotyt.config import DEFAULT_THREADS, MAX_THREADS, OUT_FOLDER
 from spotyt.download.pool import download_sequential, download_threaded
+from spotyt.earlier import find_files, open_playlist, read_enriched, read_export
 from spotyt.errors import DamagedFile, FileError, SpotytError, YouTubeError
 from spotyt.locks import locked
 from spotyt.log import get_logger
 from spotyt.models import Playlist
 from spotyt.names import LIKED_SONGS
-from spotyt.songs import load_songs
+from spotyt.settings import Download, Search
 from spotyt.spotify.auth import connect_spotify
 from spotyt.spotify.finder import PlaylistFinder
 from spotyt.spotify.playlists import get_playlists
@@ -35,19 +36,24 @@ class Pipeline:
 
     output_dir: gets the folders out/ and songs/
     threads: songs handled at the same time, 0 means one by one
+    search: other settings for the search, such as Search(length_difference=10)
+    download: other settings for the downloads, such as Download(quality="192K")
     covers: a CoverFinder with other sizes or sources, such as CoverFinder(sizes=(300,))
+    login_folder: where the Spotify and YouTube logins are saved. Default: ~/.spotyt
     """
-    def __init__(self, output_dir=".", threads=DEFAULT_THREADS, covers=None):
+    def __init__(self, output_dir=".", threads=DEFAULT_THREADS, covers=None, search=None, download=None, login_folder=None):
         if not 0 <= threads <= MAX_THREADS:
             raise ValueError(f"threads must be between 0 and {MAX_THREADS}")
         self.folder = Path(output_dir).expanduser().resolve()
         self.threads = threads
         self.covers = covers or CoverFinder()
+        self.search_settings, self.download_settings = search or Search(), download or Download()
+        self.login_folder = Path(login_folder).expanduser().resolve() if login_folder else None
         self._finder = PlaylistFinder(self.folder, lambda: get_playlists(self._spotify))
 
     @cached_property
     def _spotify(self):
-        return connect_spotify()
+        return connect_spotify(self._login_file("spotify.json"))
 
     @cached_property
     def _youtube_music(self):
@@ -55,7 +61,11 @@ class Pipeline:
 
     @cached_property
     def _youtube(self):
-        return connect_youtube()
+        return connect_youtube(self._login_file("youtube.json"))
+
+    def _login_file(self, name):
+        """None for the usual place"""
+        return self.login_folder and self.login_folder / name
 
     # Everything at once
 
@@ -135,7 +145,8 @@ class Pipeline:
             playlist.songs_folder.mkdir(parents=True, exist_ok=True)
         except OSError as e:
             raise FileError(f"Failed to create the songs folder: {e}") from e
-        target = {"output_dir": str(playlist.songs_folder), "json_path": str(playlist.enriched_file), "on_progress": on_progress, "covers": self.covers}
+        target = {"output_dir": str(playlist.songs_folder), "json_path": str(playlist.enriched_file),
+                  "on_progress": on_progress, "covers": self.covers, "settings": self.download_settings}
         with self._working_on(playlist), locked(playlist.songs_folder / "download"):
             search_again(playlist.songs, self._match)
             if self.threads:
@@ -197,60 +208,21 @@ class Pipeline:
         return self._load_export(self.name_of(playlist))
 
     def _load_export(self, name):
-        result = Playlist(name, self.folder)
-        if not result.export_file.exists():
-            raise FileError(f"{name} was not exported yet: there is no {result.export_file}")
-        result.version = file_version(result.enriched_file)
-        result.songs = load_songs(str(result.export_file))
-        return result
+        return read_export(Playlist(name, self.folder))
 
     def earlier_files(self, searched=True):
         """The JSON files in out/ for open_file(), newest first. searched: with videos, otherwise as exported"""
-        out = self.folder / OUT_FOLDER
-        files = [file for pattern in ("*.json", "liked_songs_*/liked_songs_*.json") for file in out.glob(pattern)
-                 if file.stem.endswith("-enriched") == searched]
-        return sorted(files, key=lambda file: file.stat().st_mtime, reverse=True)
+        return find_files(self.folder, searched)
 
     def open_file(self, path, songs_folder=None):
         """
         A playlist from any JSON file of the export or the search. The search saves its result next to it.
         songs_folder: where its MP3s are or should go. Default: the usual place
         """
-        path = Path(path).expanduser().resolve()
-        version = file_version(path)
-        songs = load_songs(str(path))
-        if not songs:
-            raise FileError(f"No songs in {path}")
-        result = Playlist(path.stem.removesuffix("-enriched"), self.folder, songs)
-        if result.name in ("", ".", ".."):
-            raise FileError(f"Please rename {path}: its songs can't get a folder with that name")
-        if result.is_searched:
-            result.custom_enriched_file, result.version = path, version
-        elif path != result.export_file:
-            result.custom_enriched_file = path.with_name(f"{result.name}-enriched.json")
-        if not result.is_searched:
-            result.version = file_version(result.enriched_file)
-        if songs_folder:
-            result.custom_songs_folder = Path(songs_folder).expanduser().resolve()
-        return result
+        return open_playlist(path, self.folder, songs_folder)
 
     def _load_enriched(self, name):
-        return self._read_enriched(Playlist(name, self.folder))
-
-    def _read_enriched(self, result):
-        """Returns None if there is no usable earlier run. Raises DamagedFile if only some of its songs are unusable"""
-        if not result.enriched_file.exists():
-            return None
-        try:
-            result.version = file_version(result.enriched_file)
-            result.songs = load_songs(str(result.enriched_file))
-        except DamagedFile as e:
-            raise DamagedFile(f"{e}, or start again with --fresh") from e
-        except FileError as e:
-            if isinstance(e.__cause__, OSError):  # maybe it is fine, but can't be read now
-                raise
-            logger.warning(str(e))
-        return result if result.is_searched else None
+        return read_enriched(Playlist(name, self.folder))
 
     # Helpers
 
@@ -270,7 +242,7 @@ class Pipeline:
     def _earlier_songs(self, playlist):
         """What the enriched file has now"""
         try:
-            earlier = self._read_enriched(replace(playlist, songs=[]))
+            earlier = read_enriched(replace(playlist, songs=[]))
         except DamagedFile as e:
             logger.warning(str(e))
             return []
@@ -278,8 +250,8 @@ class Pipeline:
 
     def _match(self, tracks):
         if self.threads:
-            return match_threaded(tracks, self._youtube_music, self.threads)
-        return match_sequential(tracks, self._youtube_music)
+            return match_threaded(tracks, self._youtube_music, self.threads, self.search_settings)
+        return match_sequential(tracks, self._youtube_music, self.search_settings)
 
     def _save_export(self, playlist, tracks):
         with locked(playlist.enriched_file):

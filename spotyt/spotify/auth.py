@@ -26,17 +26,20 @@ class BrowserLogin(SpotifyOAuth):
         raise LoginError("SPOTIPY_REDIRECT_URI has to be an address on this computer with a port, "
                          "for example http://127.0.0.1:8888/callback. It is now " + str(self.redirect_uri))
 
-def connect_spotify():
+def connect_spotify(login_file=None):
     """
+    login_file: where the login is saved. Default: in ~/.spotyt
     Returns a Spotify client. Opens the browser if there is no saved login, or if Spotify no longer accepts it.
     Raises LoginError
     """
     logger.debug("Initializing Spotify authentication")
     load_env()
+    login_file = login_file or SPOTIFY_LOGIN
     try:
-        take_over(OLD_SPOTIFY_LOGIN, SPOTIFY_LOGIN)
-        private_folder(SPOTIFY_LOGIN)
-        login = BrowserLogin(scope=SCOPE, cache_path=str(SPOTIFY_LOGIN))
+        if login_file == SPOTIFY_LOGIN:  # other places are for other programs, maybe with another account
+            take_over(OLD_SPOTIFY_LOGIN, SPOTIFY_LOGIN)
+        private_folder(login_file)
+        login = BrowserLogin(scope=SCOPE, cache_path=str(login_file))
         _check_saved_login(login)
         sp = spotipy.Spotify(auth_manager=login)
         logger.info("Spotify authentication successful")

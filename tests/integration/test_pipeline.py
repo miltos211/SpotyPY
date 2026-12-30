@@ -36,7 +36,7 @@ class Music:
 @pytest.fixture
 def spotify(monkeypatch):
     sp = Library([spotify_item(1), spotify_item(2)])
-    monkeypatch.setattr(pipeline, "connect_spotify", lambda: sp)
+    monkeypatch.setattr(pipeline, "connect_spotify", lambda login_file: sp)
     return sp
 
 
@@ -58,7 +58,7 @@ def pipe(request, tmp_path, monkeypatch, spotify, music, ytdlp_command, web):
 def pushed(monkeypatch):
     """What would be sent to YouTube"""
     calls = []
-    monkeypatch.setattr(pipeline, "connect_youtube", lambda: "yt")
+    monkeypatch.setattr(pipeline, "connect_youtube", lambda login_file: "yt")
     monkeypatch.setattr(pipeline, "create_playlist", lambda yt, title, privacy: calls.append((title, privacy)) or "PL1")
     monkeypatch.setattr(pipeline, "add_videos", lambda yt, target, ids: calls.append((target, ids)) or (1, len(ids) - 1))
     return calls

@@ -80,7 +80,7 @@ def test_bot_delay_can_be_stopped():
 
 def test_search_can_be_stopped(monkeypatch):
     searched = []
-    monkeypatch.setattr(matching, "match_track", lambda yt, song, index, total: time.sleep(0.05) or searched.append(index))
+    monkeypatch.setattr(matching, "match_track", lambda yt, song, index, total, settings: time.sleep(0.05) or searched.append(index))
 
     def interrupted(futures):
         raise KeyboardInterrupt
