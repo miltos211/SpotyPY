@@ -7,22 +7,11 @@ logger = get_logger("download")
 
 def is_bot_blocked(stderr_output):
     """
-    Detect YouTube's 'Sign in to confirm you're not a bot' error
-    
-    Args:
-        stderr_output: yt-dlp stderr string
-        
-    Returns:
-        bool: True if bot detection pattern found
+    Detect YouTube's "Sign in to confirm you're not a bot" error.
+    yt-dlp's advice about cookies doesn't count: private and age-restricted videos get it too.
     """
-    blocking_patterns = [
-        "sign in to confirm you're not a bot",
-        "use --cookies-from-browser or --cookies",
-        "authentication. see"  # Part of the full error message
-    ]
-    
-    stderr_lower = stderr_output.lower()
-    return any(pattern in stderr_lower for pattern in blocking_patterns)
+    message = stderr_output.lower().replace("\u2019", "'")  # YouTube writes a curly apostrophe
+    return "confirm you're not a bot" in message
 
 def bot_delay(thread_count=1, recent_failure_count=0, recent_attempt_count=0, song_failures=0, song_attempts=0):
     """

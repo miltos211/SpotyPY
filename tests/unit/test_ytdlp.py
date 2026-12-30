@@ -9,7 +9,8 @@ from tests.support.modules import load
 
 botguard, ytdlp = load("botguard"), load("ytdlp")
 URL = "https://www.youtube.com/watch?v=abc"
-BOT_ERROR = "ERROR: Sign in to confirm you're not a bot. Use --cookies-from-browser or --cookies"
+COOKIES_ADVICE = "Use --cookies-from-browser or --cookies for the authentication. See  https://github.com/yt-dlp"
+BOT_ERROR = f"ERROR: Sign in to confirm you're not a bot. {COOKIES_ADVICE}"
 
 
 @pytest.fixture
@@ -95,7 +96,8 @@ def test_without_custom_name_and_no_file(run, tmp_path):
 @pytest.mark.parametrize("stderr, status, error", [
     ("ERROR: Video unavailable", 500, "Video unavailable"),
     ("ERROR: The downloaded file is empty", 500, "Empty file"),
-    ("ERROR: Private video. Sign in", 404, "private"),
+    (f"ERROR: Private video. Sign in if you've been granted access. {COOKIES_ADVICE}", 404, "private"),
+    (f"ERROR: Sign in to confirm your age. {COOKIES_ADVICE}", 500, "yt-dlp failed"),
     ("ERROR: This video is private", 404, "private"),
     ("ERROR: something new", 500, "yt-dlp failed"),
 ])
@@ -135,18 +137,12 @@ def test_bot_block_waits_and_reports(run, monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize("stderr, blocked", [
-    (BOT_ERROR, True), (BOT_ERROR.upper(), True), ("use --cookies-from-browser or --cookies", True),
-    ("", False), ("ERROR: Video unavailable", False),
+    (BOT_ERROR, True), (BOT_ERROR.upper(), True), (BOT_ERROR.replace("'", "\u2019"), True),
+    ("", False), ("ERROR: Video unavailable", False), (f"ERROR: Private video. {COOKIES_ADVICE}", False),
+    (f"ERROR: Sign in to confirm your age. {COOKIES_ADVICE}", False),
 ])
 def test_bot_detection(stderr, blocked):
     assert botguard.is_bot_blocked(stderr) is blocked
-
-
-def test_bot_detection_with_curly_apostrophe():
-    """YouTube's own wording uses a curly apostrophe; the cookies hint still gives it away"""
-    assert botguard.is_bot_blocked(
-        "ERROR: [youtube] abc: Sign in to confirm you\u2019re not a bot. "
-        "Use --cookies-from-browser or --cookies for the authentication.")
 
 
 @pytest.mark.parametrize("args, expected", [
