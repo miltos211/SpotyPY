@@ -9,6 +9,7 @@ from spotyt.cli.menu import run_menu
 from spotyt.config import DEFAULT_THREADS, MAX_THREADS
 from spotyt.log import get_logger, setup_logging
 from spotyt.pipeline import Pipeline
+from spotyt.system import allow_all_letters
 
 logger = get_logger("spotyt")
 
@@ -120,6 +121,7 @@ def show_status(pipeline, args):
     return True
 
 def main():
+    allow_all_letters()
     parser = build_parser()
     args = parser.parse_args(sys.argv[1:] or ["menu"])
     check_choice(parser, args)

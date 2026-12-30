@@ -4,6 +4,7 @@ import tempfile
 from pathlib import Path
 
 from spotyt.log import get_logger
+from spotyt.system import when_free
 
 logger = get_logger("logins")
 
@@ -20,7 +21,7 @@ def save_login(path, text):
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as f:
             f.write(text)
-        os.replace(temp_path, path)
+        when_free(os.replace, temp_path, path)
     finally:
         Path(temp_path).unlink(missing_ok=True)
 

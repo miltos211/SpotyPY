@@ -212,6 +212,7 @@ Everything is built on the `spotyt` library, and each part on top of it can be r
 - `spotyt/youtube/` - YouTube Music search, matching, and the login for playlists
 - `spotyt/download/` - Downloads with yt-dlp: threads, one song, bot check delays
 - `spotyt/store.py` - The JSON file and the download state of each song
+- `spotyt/system.py` - Differences between Windows and other systems
 - `spotyt/audio/` - Tags, artwork, song filenames and checks of MP3s on disk
 - `spotyt/songs.py` - Checks the songs of a JSON file when it is loaded
 - `spotyt/names.py`, `spotyt/locks.py`, `spotyt/logins.py`, `spotyt/threads.py` - Names of the files, one run at a time, saved logins, stopping

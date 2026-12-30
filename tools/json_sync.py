@@ -31,6 +31,7 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from spotyt.audio.files import assign_filenames, check_song_file, is_own_download, COMPLETE, DAMAGED, NO_COVER
 from spotyt.locks import locked
 from spotyt.store import get_download_state, load_tracks, save_tracks
+from spotyt.system import allow_all_letters
 
 def sync_json_with_mp3s(json_path: str, songs_dir: str, dry_run: bool = False) -> Dict[str, int]:
     """
@@ -106,6 +107,7 @@ def print_report(stats: Dict[str, int], dry_run: bool = False):
         print(f"\n✨ All tracks are properly downloaded!")
 
 def main():
+    allow_all_letters()
     print("SpotifyToYT JSON-MP3 Sync Utility")
     print("=" * 40)
     

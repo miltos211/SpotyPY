@@ -20,7 +20,7 @@ def test_tools_from_another_folder(tmp_path):
     (tmp_path / "songs").mkdir()
 
     def run(tool, *args, stdin=""):
-        result = subprocess.run([sys.executable, TOOLS / tool, *args], input=stdin, capture_output=True, text=True)
+        result = subprocess.run([sys.executable, TOOLS / tool, *args], input=stdin, capture_output=True, text=True, encoding="utf-8")
         assert result.stderr == ""
         return result
 

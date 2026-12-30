@@ -41,6 +41,7 @@ MODULES = {
     "logins": "spotyt.logins",
     "songs": "spotyt.songs",
     "recognize": "spotyt.recognize",
+    "system": "spotyt.system",
     "locks": "spotyt.locks",
     "names": "spotyt.names",
     "log": "spotyt.log",

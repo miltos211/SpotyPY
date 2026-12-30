@@ -43,7 +43,7 @@ def press_ctrl_c(process):
 def kill(process):
     """The process and everything it started, without a chance to clean up"""
     if WINDOWS:
-        subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], check=True, capture_output=True)
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True)  # it may just have ended
     else:
         os.killpg(process.pid, signal.SIGKILL)
 

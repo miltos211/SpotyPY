@@ -1,6 +1,7 @@
 """Reading playlists and tracks from Spotify."""
 import json
 import re
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -170,7 +171,7 @@ def test_liked_songs_limit(limit, pages):
 
 def test_liked_songs_path():
     folder, path = tracks.liked_songs_path("base")
-    assert re.fullmatch(r"base/liked_songs_(\d\d-\d\d-\d\d)/liked_songs_\1\.json", path) and path.startswith(folder)
+    assert re.fullmatch(r"base/liked_songs_(\d\d-\d\d-\d\d)/liked_songs_\1\.json", Path(path).as_posix()) and path.startswith(folder)
 
 
 class TestAuth:

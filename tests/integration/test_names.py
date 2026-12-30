@@ -1,4 +1,6 @@
 """Playlists never get each other's files, whatever they are called."""
+from pathlib import Path
+
 import pytest
 
 from spotyt import Pipeline
@@ -124,7 +126,7 @@ def test_title_that_looks_like_another_file(library):
 
 
 def test_playlist_called_like_the_liked_songs(library):
-    today = load("spotify_tracks").liked_songs_path()[0].split("/")[-1]
+    today = Path(load("spotify_tracks").liked_songs_path()[0]).name
     pipe = library(today, f"{today}_first_1")
     mine = pipe.run(1)[0], pipe.run(2)[0]
     assert pipe.earlier_liked_songs() is None
@@ -135,7 +137,7 @@ def test_playlist_called_like_the_liked_songs(library):
 def test_liked_songs_never_replace_a_playlist(library):
     """Files of earlier versions could have such a name"""
     pipe = library("Rock")
-    today = load("spotify_tracks").liked_songs_path()[0].split("/")[-1]
+    today = Path(load("spotify_tracks").liked_songs_path()[0]).name
     names.PlaylistNames(pipe.folder).remember(today, "1" * 22)
     with pytest.raises(errors.SpotytError, match="belong to a playlist"):
         pipe.export_liked_songs()

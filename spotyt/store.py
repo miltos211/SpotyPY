@@ -9,6 +9,7 @@ from pathlib import Path
 
 from spotyt.errors import FileError
 from spotyt.log import get_logger
+from spotyt.system import when_free
 
 logger = get_logger("store")
 
@@ -19,7 +20,7 @@ def load_tracks(path):
     """Raises FileError"""
     logger.debug(f"Loading JSON from: {path}")
     try:
-        with open(path, "r", encoding="utf-8") as f:
+        with when_free(open, path, "r", -1, "utf-8") as f:
             data = json.load(f)
         logger.debug(f"Successfully loaded JSON with {len(data)} entries")
         return data
@@ -39,7 +40,7 @@ def save_tracks(data, path):
             if before:
                 os.chmod(temp_path, os.stat(path).st_mode & 0o777)  # a private file stays private
             f.write(content)
-        os.replace(temp_path, path)
+        when_free(os.replace, temp_path, path)
         logger.debug(f"Successfully saved JSON with {len(data)} entries")
     except Exception as e:
         raise FileError(f"Failed to save JSON to {path}: {e}") from e

@@ -44,7 +44,7 @@ class Run:
 
     @property
     def data(self):
-        return json.loads(self.json.read_text(encoding="utf-8"))
+        return store.load_tracks(self.json)  # waits if the run is just saving it
 
     def states(self):
         return [e["download_state"]["status"] for e in self.data]

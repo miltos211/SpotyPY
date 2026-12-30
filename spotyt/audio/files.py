@@ -14,6 +14,7 @@ from mutagen.id3 import ID3, TXXX
 from mutagen.mp3 import MP3
 
 from spotyt.recognize import file_key, own_id, recording_id
+from spotyt.system import when_free
 
 # Results of check_song_file()
 MISSING = "missing"    # no file, or an empty one
@@ -137,7 +138,7 @@ def publish(source, path, entry):
             return False
         except OSError:  # a drive without links
             pass
-    os.replace(source, path)
+    when_free(os.replace, source, path)
     return True
 
 
@@ -247,5 +248,5 @@ def edit_copy(path, change):
         result = change(copy)
         if result["status"] == 200:
             MP3(copy)
-            os.replace(copy, path)
+            when_free(os.replace, copy, path)
         return result

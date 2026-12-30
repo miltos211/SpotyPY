@@ -17,9 +17,11 @@ import os
 
 # Import the sync logic from the interactive version
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from spotyt.system import allow_all_letters
 from tools.json_sync import sync_json_with_mp3s, print_report
 
 def main():
+    allow_all_letters()
     if len(sys.argv) < 3:
         print("Usage: python json_sync_batch.py <enriched_json> <songs_dir> [--dry-run]")
         print("\nExamples:")
