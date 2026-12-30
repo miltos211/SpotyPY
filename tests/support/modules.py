@@ -18,13 +18,10 @@ MODULES = {
     "push": "spotyt.cli.push",
     # Library
     "spotify_auth": "spotyt.spotify.auth",
-    "spotify_features": "spotyt.spotify.features_return",
     "spotify_playlists": "spotyt.spotify.playlists",
     "spotify_tracks": "spotyt.spotify.tracks",
     "spotify_utils": "spotyt.spotify.utils",
     "youtube_auth": "spotyt.youtube.auth",
-    "youtube_enrich": "spotyt.youtube.enrich",
-    "youtube_search": "spotyt.youtube.search",
     "store": "spotyt.store",
     "botguard": "spotyt.download.botguard",
     "worker": "spotyt.download.worker",

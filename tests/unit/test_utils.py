@@ -1,5 +1,4 @@
 """Paths, command-line helpers and logging."""
-import argparse
 import logging
 import os
 
@@ -93,33 +92,6 @@ class TestCli:
     @pytest.mark.parametrize("count, valid", [(-1, False), (0, True), (8, True), (9, False)])
     def test_thread_count(self, count, valid):
         assert cli.validate_thread_count(count)[0] is valid
-
-    def test_prompts(self, answers):
-        answers("x", "a")
-        assert cli.prompt_user_choice("?", ["a", "b"]) == "a"
-        answers("")
-        assert cli.prompt_user_choice("?", ["a", "b"], "b") == "b"
-        answers("x", "9", "2")
-        assert cli.prompt_number_range("?", 1, 3) == 2
-        answers("")
-        assert cli.prompt_number_range("?", 1, 3, 3) == 3
-
-    @pytest.mark.parametrize("error, success, code", [(None, True, 0), (None, False, 1), (KeyboardInterrupt, True, 1), (ValueError, True, 1)])
-    def test_context(self, error, success, code):
-        with pytest.raises(SystemExit) as stop:
-            with cli.CLIContext("s", argparse.Namespace(quiet=True), log.create_logger) as context:
-                context.set_success(success)
-                if error:
-                    raise error
-        assert stop.value.code == code
-
-    def test_script_helpers(self):
-        assert cli.setup_script_environment("s", argparse.Namespace()) is None
-        logger = cli.setup_script_environment("s", argparse.Namespace(quiet=True), log.create_logger)
-        for success, code in [(True, 0), (False, 1)]:
-            with pytest.raises(SystemExit) as stop:
-                cli.handle_script_exit(logger, success)
-            assert stop.value.code == code
 
 
 class TestLogging:

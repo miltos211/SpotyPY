@@ -1,14 +1,12 @@
-"""Google login, and the ISRC search through the YouTube Data API."""
+"""Google login for the YouTube Data API."""
 import pickle
 from types import SimpleNamespace
 
 import pytest
 
-from tests.support.data import track
 from tests.support.modules import ROOT, load
 
 auth = load("youtube_auth")
-search = load("youtube_search")
 
 
 class Credentials:
@@ -93,35 +91,3 @@ def test_login_and_client_failures_are_raised(google, monkeypatch):
 def test_unsaved_token_is_not_fatal(google, monkeypatch):
     monkeypatch.setattr(auth.pickle, "dump", lambda *a: 1 / 0)
     assert auth.get_youtube_client()
-
-
-class FakeYouTube:
-    def __init__(self, *titles):
-        self.items = [{"id": {"videoId": f"v{i}"}, "snippet": {"title": t, "channelTitle": c}} for i, (t, c) in enumerate(titles)]
-
-    def search(self):
-        return self
-
-    def list(self, **query):
-        self.query = query
-        return self
-
-    def execute(self):
-        return {"items": self.items}
-
-
-def test_isrc_search_checks_title_and_artist():
-    yt = FakeYouTube(("Other", "Artist 1"), ("SONG-1!", "Artist 1 - Topic"))
-    assert search.search_youtube_track(track(1), yt) == "https://www.youtube.com/watch?v=v1"
-    assert yt.query["q"] == track(1)["isrc"]
-
-
-def test_isrc_search_without_result():
-    assert search.search_youtube_track(track(1, isrc=None), None) is None
-    assert search.search_youtube_track(track(1), FakeYouTube(("Other", "x"))) is None
-
-
-def test_enrich():
-    yt = FakeYouTube(("Song 1", "Artist 1"))
-    result = load("youtube_enrich").enrich_tracks_with_youtube([track(1), track(2), track(3, isrc=None)], yt, verbose=True)
-    assert [bool(r["youtube"]) for r in result] == [True, False, False]

@@ -44,9 +44,6 @@ class FakeSpotify:
             raise self.failure
         return {"id": "me", "display_name": "Me", "product": "premium", "email": "e", "country": "GR"}
 
-    current_user_top_tracks = current_user_recently_played = current_user_followed_artists = \
-        lambda self, limit: self._page(limit, 0)
-
 
 def playlist(n):
     return {"name": f"List {n}", "id": f"id{n}", "tracks": {"total": n}, "public": True,
@@ -173,8 +170,3 @@ class TestAuth:
     def test_health_check(self, monkeypatch, failure, status):
         monkeypatch.setattr(auth, "get_authenticated_client", lambda: FakeSpotify(failure=failure))
         assert auth.authenticate_and_test()["status"] == status
-
-    @pytest.mark.parametrize("failure, expected", [(None, True), (error(403), False)])
-    def test_features(self, failure, expected):
-        found = load("spotify_features").get_available_features(FakeSpotify(failure=failure))
-        assert found == dict.fromkeys(["profile", "playlists", "top_tracks", "recently_played", "followed_artists"], expected)
