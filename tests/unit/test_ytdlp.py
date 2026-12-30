@@ -15,19 +15,20 @@ BOT_ERROR = f"ERROR: Sign in to confirm you're not a bot. {COOKIES_ADVICE}"
 
 @pytest.fixture
 def run(monkeypatch, tmp_path):
-    """Replaces subprocess.run. run.creates: files yt-dlp leaves behind"""
-    fake = SimpleNamespace(code=0, out="", err="", creates=["Song.mp3"], commands=[], kwargs=None, sleeps=[], error=None)
+    """Replaces the real command. run.creates: files yt-dlp leaves behind"""
+    fake = SimpleNamespace(code=0, out="", err="", creates=["Song.mp3"], commands=[], timeout=None, sleeps=[], error=None)
 
-    def subprocess_run(cmd, **kwargs):
+    def run_command(cmd, timeout, stop=None):
         fake.commands.append(cmd)
-        fake.kwargs = kwargs
+        fake.timeout = timeout
         if fake.error:
             raise fake.error
         for name in fake.creates:
             (tmp_path / name).write_bytes(b"audio")
         return SimpleNamespace(returncode=fake.code, stdout=fake.out, stderr=fake.err)
 
-    monkeypatch.setattr(ytdlp.subprocess, "run", subprocess_run)
+    monkeypatch.setattr(ytdlp, "run_command", run_command)
+    monkeypatch.setattr(ytdlp.shutil, "which", lambda name: name)
     monkeypatch.setattr(ytdlp.time, "sleep", fake.sleeps.append)
     fake.download = lambda **kw: ytdlp.run_yt_dlp(URL, str(tmp_path), custom_filename="Song", **kw)
     return fake
@@ -36,7 +37,7 @@ def run(monkeypatch, tmp_path):
 def test_successful_download(run, tmp_path):
     result = run.download()
     assert (result["status"], result["path"]) == (200, str(tmp_path / "Song.mp3"))
-    assert run.kwargs["timeout"] == 300
+    assert run.timeout == 300
 
 
 def test_command_options(run, tmp_path):
@@ -131,7 +132,7 @@ def test_bot_block_waits_and_reports(run, monkeypatch, tmp_path):
         URL, str(tmp_path), custom_filename="Song", thread_count=3,
         batch_failure_count=2, batch_attempt_count=5, song_failure_count=1, song_attempt_count=4)
     assert (result["status"], result["error"], result["delay_applied"]) == (500, "DL_BOT_DETECTED", 77.0)
-    assert run.sleeps == [77.0]
+    assert sum(run.sleeps) == 77
     assert received == {"thread_count": 3, "recent_failure_count": 2, "recent_attempt_count": 5,
                         "song_failures": 1, "song_attempts": 4}
 
@@ -212,11 +213,11 @@ class TestLyricsSearch:
 
     def test_tries_other_wordings(self, monkeypatch):
         queries = []
-        monkeypatch.setattr(ytdlp, "search_youtube_for_lyrics", lambda q, d: queries.append(q) or (len(queries) == 3 and "id"))
+        monkeypatch.setattr(ytdlp, "search_youtube_for_lyrics", lambda q, d, stop: queries.append(q) or (len(queries) == 3 and "id"))
         assert ytdlp.find_lyrics_video("Don't Stop!", "Queen", 100) == "id"
         assert queries == ["Queen Dont Stop lyrics", "Queen Dont Stop lyric video", "Dont Stop Queen lyrics"]
 
     def test_gives_up(self, monkeypatch):
-        monkeypatch.setattr(ytdlp, "search_youtube_for_lyrics", lambda q, d: None)
+        monkeypatch.setattr(ytdlp, "search_youtube_for_lyrics", lambda q, d, stop: None)
         assert ytdlp.find_lyrics_video("a", "b") is None
         assert ytdlp.find_lyrics_video(None, "b") is None

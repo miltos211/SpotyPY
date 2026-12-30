@@ -74,6 +74,11 @@ def get_download_state(entry):
         }
     return entry['download_state']
 
+def forget_missing_tools(download_state):
+    """Earlier versions blamed the song when yt-dlp wasn't installed"""
+    if re.search(r"No such file or directory: '?yt-dlp|WinError 2\b", download_state.get('last_error') or ""):
+        download_state.update(attempt_count=0, failure_count=0, last_error=None)
+
 def should_skip_problem_song(download_state, max_failure_rate=0.8):
     """Check if song should be skipped due to high failure rate"""
     if download_state['attempt_count'] >= 3:  # Only skip after multiple attempts

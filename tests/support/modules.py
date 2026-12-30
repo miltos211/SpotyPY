@@ -23,6 +23,8 @@ MODULES = {
     "youtube_playlists": "spotyt.youtube.playlists",
     "store": "spotyt.store",
     "botguard": "spotyt.download.botguard",
+    "process": "spotyt.download.process",
+    "threads": "spotyt.threads",
     "worker": "spotyt.download.worker",
     "pool": "spotyt.download.pool",
     "music": "spotyt.youtube.music",

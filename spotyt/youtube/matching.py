@@ -1,7 +1,7 @@
 """Finds the YouTube video for each Spotify track."""
 import re
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from threading import Event
 from typing import Any, Dict, List, Optional
 
 from ytmusicapi import YTMusic
@@ -9,6 +9,7 @@ from ytmusicapi import YTMusic
 from spotyt.config import DEFAULT_THREADS, PAUSE_BETWEEN_SEARCHES
 from spotyt.log import get_logger
 from spotyt.store import get_download_state
+from spotyt.threads import as_finished, worker_pool
 from spotyt.youtube.music import search_music
 
 logger = get_logger("matching")
@@ -106,16 +107,20 @@ def match_track(yt: YTMusic, track: Dict[str, Any], index: int, total: int) -> D
     logger.info(f"    Found: {results[0].get('title')} (ID: {youtube['id']['videoId']})")
     return create_entry(track, youtube)
 
+def _match_unless_stopped(stop, *args):
+    return None if stop.is_set() else match_track(*args)
+
 def match_threaded(tracks: List[Dict[str, Any]], yt: YTMusic, max_workers: int = DEFAULT_THREADS) -> List[Dict[str, Any]]:
     """Find the videos for all tracks, several at the same time. Keeps the order"""
     total = len(tracks)
     logger.info(f"Processing {total} tracks with {max_workers} concurrent threads")
 
     results = {}
-    with ThreadPoolExecutor(max_workers=max_workers) as executor:
-        futures = {executor.submit(match_track, yt, track, index, total): index
+    stop = Event()
+    with worker_pool(max_workers, on_stop=stop.set) as executor:
+        futures = {executor.submit(_match_unless_stopped, stop, yt, track, index, total): index
                    for index, track in enumerate(tracks, 1)}
-        for future in as_completed(futures):
+        for future in as_finished(futures):
             index = futures[future]
             try:
                 results[index] = future.result()

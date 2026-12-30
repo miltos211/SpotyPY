@@ -1,16 +1,26 @@
+import math
 import os
-import subprocess
-import json
 import re
+import shutil
+import subprocess
 import time
-from urllib.parse import quote
 
 from spotyt.config import DOWNLOAD_TIMEOUT, LYRICS_SEARCH_TIMEOUT
 from spotyt.download.botguard import bot_delay, is_bot_blocked
+from spotyt.download.process import Stopped, run_command
+from spotyt.errors import ToolMissing
 from spotyt.log import get_logger
 
 # Initialize logger for this module
 logger = get_logger("download")
+
+TOOLS = {"yt-dlp": 'pip install -U "yt-dlp[default]"', "ffmpeg": "https://ffmpeg.org", "node": "https://nodejs.org"}
+
+def check_tools():
+    """Raises ToolMissing. Without these every song would fail, and be skipped later"""
+    missing = [f"{name} ({source})" for name, source in TOOLS.items() if not shutil.which(name)]
+    if missing:
+        raise ToolMissing(f"Not installed, but needed for downloads: {', '.join(missing)}")
 
 def ensure_output_dir(path):
     """Create directory if it doesn't exist"""
@@ -21,7 +31,7 @@ def ensure_output_dir(path):
 
 def run_yt_dlp(video_url, output_dir, audio_format="mp3", audio_quality="0", custom_filename=None, 
                            thread_count=1, batch_failure_count=0, batch_attempt_count=0, 
-                           song_failure_count=0, song_attempt_count=0):
+                           song_failure_count=0, song_attempt_count=0, stop=None):
     """Download audio from YouTube using yt-dlp
     
     Args:
@@ -31,13 +41,15 @@ def run_yt_dlp(video_url, output_dir, audio_format="mp3", audio_quality="0", cus
         audio_quality: Audio quality (default: 0)
         custom_filename: Custom filename without extension (avoids race conditions in threaded downloads)
         The counts decide how long to wait after a bot check
+        stop: Event that ends the download early
 
-    Returns {"status": 200, "path": ...} or {"status": 404 or 500, "error": ...}
+    Returns {"status": 200, "path": ...} or {"status": 404 or 500, "error": ...}. Raises ToolMissing
     """
+    check_tools()
     try:
         ensure_output_dir(output_dir)
         cmd = _build_command(video_url, output_dir, audio_format, audio_quality, custom_filename)
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=DOWNLOAD_TIMEOUT)
+        result = run_command(cmd, DOWNLOAD_TIMEOUT, stop)
         _log_output(result)
 
         if result.returncode == 0:
@@ -52,9 +64,11 @@ def run_yt_dlp(video_url, output_dir, audio_format="mp3", audio_quality="0", cus
                 recent_attempt_count=batch_attempt_count,
                 song_failures=song_failure_count,
                 song_attempts=song_attempt_count
-            ))
+            ), stop)
         return _explain_failure(result.stderr)
 
+    except Stopped:
+        return {"status": 500, "error": "Stopped"}
     except subprocess.TimeoutExpired:
         logger.error(f"yt-dlp timeout after {DOWNLOAD_TIMEOUT // 60} minutes for URL: {video_url}")
         return {"status": 500, "error": f"Download timeout ({DOWNLOAD_TIMEOUT // 60} minutes)"}
@@ -119,10 +133,13 @@ def _find_download(output_dir, audio_format, custom_filename):
 
     return {"status": 200, "path": os.path.join(output_dir, filename), "message": "Download successful"}
 
-def _wait_after_bot_check(stderr, delay):
+def _wait_after_bot_check(stderr, delay, stop=None):
     logger.warning("YouTube bot detection triggered - applying smart delay")
     logger.info(f"Bot detection delay: {delay:.1f} seconds")
-    time.sleep(delay)
+    for _ in range(math.ceil(delay)):  # in steps, so that it can be stopped
+        if stop and stop.is_set():
+            break
+        time.sleep(1)
     return {
         "status": 500,
         "error": "DL_BOT_DETECTED",
@@ -145,7 +162,7 @@ def _explain_failure(stderr):
     logger.error(f"Unknown yt-dlp failure: {stderr}")
     return {"status": 500, "error": f"yt-dlp failed: {stderr}"}
 
-def find_lyrics_video(song_name, artist_name, expected_duration=None):
+def find_lyrics_video(song_name, artist_name, expected_duration=None, stop=None):
     """
     Search for a lyrics video on YouTube for the given song
     Returns video ID if found, None otherwise
@@ -164,7 +181,9 @@ def find_lyrics_video(song_name, artist_name, expected_duration=None):
         ]
         
         for query in search_queries:
-            video_id = search_youtube_for_lyrics(query, expected_duration)
+            if stop and stop.is_set():
+                return None
+            video_id = search_youtube_for_lyrics(query, expected_duration, stop)
             if video_id:
                 return video_id
                 
@@ -174,7 +193,7 @@ def find_lyrics_video(song_name, artist_name, expected_duration=None):
         logger.warning(f"Error finding lyrics video for '{song_name}' by '{artist_name}': {e}")
         return None
 
-def search_youtube_for_lyrics(query, expected_duration=None):
+def search_youtube_for_lyrics(query, expected_duration=None, stop=None):
     """
     Search YouTube for a specific query and return the best match video ID
     This is a simplified version - you might want to use YouTube API for better results
@@ -190,7 +209,7 @@ def search_youtube_for_lyrics(query, expected_duration=None):
             "--no-warnings"
         ]
         
-        result = subprocess.run(search_cmd, capture_output=True, text=True, timeout=LYRICS_SEARCH_TIMEOUT)
+        result = run_command(search_cmd, LYRICS_SEARCH_TIMEOUT, stop)
         
         # Log search command output for debugging
         if result.stderr.strip():

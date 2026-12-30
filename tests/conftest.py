@@ -121,6 +121,8 @@ def ytdlp_command(tmp_path_factory, monkeypatch):
     """Puts a fake yt-dlp first on PATH"""
     home = tmp_path_factory.mktemp("ytdlp")
     write_executable(home / "yt-dlp", f'exec "{sys.executable}" "{modules.ROOT}/tests/support/fake_ytdlp.py" "$@"')
+    for tool in ("ffmpeg", "node"):  # only have to be there
+        write_executable(home / tool, "exit 0")
     monkeypatch.setenv("FAKE_YTDLP", str(home))
     monkeypatch.setenv("PATH", f"{home}{os.pathsep}{os.environ['PATH']}")
     return FakeYtDlp(home)

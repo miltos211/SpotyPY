@@ -115,8 +115,8 @@ class Pipeline:
     def download(self, playlist, on_progress=None):
         """
         Step 3: download the songs that are missing. One failed song doesn't stop the others.
-        on_progress(done, total, song) is called after each song.
-        Returns how many: {"success", "failed", "skipped", "metadata_failed"}
+        on_progress(done, total, song) is called when a song is finished, with its tags and artwork.
+        Returns how many: {"success", "failed", "skipped", "metadata_failed"}. Raises ToolMissing without yt-dlp, ffmpeg or Node.js
         """
         self._check_searched(playlist)
         try:

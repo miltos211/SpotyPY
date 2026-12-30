@@ -7,7 +7,8 @@ from spotyt.audio.files import COMPLETE, NO_COVER, check_song_file, is_own_downl
 from spotyt.audio.tagger import tag_from_enriched
 from spotyt.download.ytdlp import find_lyrics_video, run_yt_dlp
 from spotyt.log import get_logger
-from spotyt.store import get_download_state, mark_existing_file, should_skip_problem_song, update_download_state
+from spotyt.store import (forget_missing_tools, get_download_state, mark_existing_file, should_skip_problem_song,
+                          update_download_state)
 
 logger = get_logger("download")
 
@@ -40,6 +41,8 @@ def download_song(song_data):
     spotify = entry.get('spotify') or {}
 
     with shared_context['file_locks'][filename]:
+        if shared_context['cancelled'].is_set():  # while waiting for another song with this file
+            return "cancelled"
         if filename in shared_context['finished_files']:
             mark_existing_file(entry, file_path)
             logger.info(f"[{index}/{total}] Duplicate of a song from this run: {filename}")
@@ -66,6 +69,7 @@ def _fetch_audio(song_data, filename):
     index, entry, total, output_dir, shared_context = song_data
     title, artists = get_song_names(entry)
     download_state = get_download_state(entry)
+    forget_missing_tools(download_state)
 
     if should_skip_problem_song(download_state):
         update_download_state(entry, 'skipped', error="High failure rate - automatic skip")
@@ -89,17 +93,23 @@ def _fetch_audio(song_data, filename):
         "batch_attempt_count": shared_context['batch_attempts'],
         "song_failure_count": download_state['failure_count'],
         "song_attempt_count": download_state['attempt_count'],
+        "stop": shared_context['cancelled'],
     }
     result = _run_download(entry, video_id, options)
 
-    # Ctrl+C also stops yt-dlp, sometimes just before "cancelled" is set. Don't count that as a failed attempt
-    if result["status"] != 200 and shared_context['cancelled'].wait(timeout=1):
+    if _was_stopped(shared_context, result):
         return "cancelled"
 
     if result["status"] == 500:  # Blocked or broken, but not private or missing
         result = _try_lyrics_video(song_data, options) or result
+        if _was_stopped(shared_context, result):
+            return "cancelled"
 
     return _record_result(song_data, result)
+
+def _was_stopped(shared_context, result):
+    """Stopping isn't a failed attempt, also if the download noticed it just before "cancelled" was set"""
+    return result["status"] != 200 and shared_context['cancelled'].wait(timeout=1)
 
 def _run_download(entry, video_id, options):
     """
@@ -120,12 +130,14 @@ def _run_download(entry, video_id, options):
 
 def _try_lyrics_video(song_data, options):
     """Returns the download result, or None if there is no usable lyrics video"""
-    index, entry, total, _, _ = song_data
+    index, entry, total, _, shared_context = song_data
     title, artists = get_song_names(entry)
     logger.info(f"[{index}/{total}] Searching for lyrics video fallback...")
 
     video_id = find_lyrics_video(song_name=title, artist_name=artists,
-                                 expected_duration=get_song_duration_seconds(entry))
+                                 expected_duration=get_song_duration_seconds(entry), stop=shared_context['cancelled'])
+    if shared_context['cancelled'].is_set():
+        return None
     if not video_id:
         logger.warning("No suitable lyrics video found")
         return None

@@ -9,6 +9,9 @@ class LoginError(SpotytError):
 class FileError(SpotytError):
     """A file can't be read or written"""
 
+class ToolMissing(SpotytError):
+    """A program needed for downloads isn't installed"""
+
 class SpotifyError(SpotytError):
     """A request to Spotify failed. status: HTTP status, or None if there was no usable answer"""
     def __init__(self, message, status=None):

@@ -2,15 +2,15 @@
 import os
 import threading
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor, as_completed
-from contextlib import contextmanager
+from functools import partial
 
 from spotyt.audio.files import assign_filenames, remove_leftovers
 from spotyt.config import DEFAULT_THREADS
 from spotyt.download.worker import add_tags_and_artwork, download_song, get_song_names
-from spotyt.errors import FileError
+from spotyt.errors import FileError, SpotytError
 from spotyt.log import get_logger
 from spotyt.store import get_download_state, save_tracks
+from spotyt.threads import as_finished, worker_pool
 
 logger = get_logger("download")
 
@@ -32,56 +32,59 @@ def create_shared_context(entries, thread_count, output_dir=None):
         'cancelled': threading.Event()
     }
 
-@contextmanager
-def download_pool(max_workers, shared_context, save_progress):
-    """Thread pool that, on Ctrl+C, drops queued songs and saves progress"""
-    executor = ThreadPoolExecutor(max_workers=max_workers)
-    try:
-        yield executor
-    except KeyboardInterrupt:
-        shared_context['cancelled'].set()
-        logger.warning("Interrupted - stopping downloads and saving progress")
-        save_progress()
-        executor.shutdown(wait=True, cancel_futures=True)
-        save_progress()  # Include downloads that were still finishing
-        raise
-    finally:
-        executor.shutdown(wait=True)
-
 def download_threaded(entries, output_dir, max_workers=DEFAULT_THREADS, json_path=None, on_progress=None):
-    """Download several songs at the same time, then add tags and artwork one by one. on_progress(done, total, entry)"""
+    """Download several songs at the same time. See _finish_all() for on_progress and the result"""
     shared_context = create_shared_context(entries, max_workers, output_dir)
     _log_songs(entries)
-
     total = len(entries)
-    results = {"success": 0, "failed": 0, "skipped": 0, "metadata_failed": 0}
-    downloaded = []
 
-    def save_progress():
-        if json_path:
-            _save(entries, json_path)
+    def stop():
+        shared_context['cancelled'].set()
+        logger.warning("Stopping downloads and saving progress")
+        _save_progress(entries, json_path)
 
     logger.info(f"Processing {total} songs with {max_workers} concurrent download threads...")
-    with download_pool(max_workers, shared_context, save_progress) as executor:
-        futures = {executor.submit(download_song, (index, entry, total, output_dir, shared_context)): index
-                   for index, entry in enumerate(entries, 1)}
-        for done, future in enumerate(as_completed(futures), 1):
-            index = futures[future]
-            result = _get_result(future, index, entries)
-            if isinstance(result, dict):
-                downloaded.append((index, result))
-            else:
-                results["skipped" if result == "skipped" else "failed"] += 1
-            _finish_song(entries, index, result, done, json_path, on_progress)
+    try:
+        with worker_pool(max_workers, on_stop=stop) as executor:
+            futures = {executor.submit(download_song, (index, entry, total, output_dir, shared_context)): index
+                       for index, entry in enumerate(entries, 1)}
+            finished = ((futures[future], future.result) for future in as_finished(futures))
+            return _finish_all(finished, entries, json_path, on_progress)
+    except BaseException:
+        _save_progress(entries, json_path)  # Include downloads that were still finishing
+        raise
 
-    if json_path:
-        _save_after_downloads(entries, json_path)
+def download_sequential(entries, output_dir, json_path=None, on_progress=None):
+    """Download the songs one by one. See _finish_all() for on_progress and the result"""
+    shared_context = create_shared_context(entries, 1, output_dir)
+    _log_songs(entries)
+    total = len(entries)
+    logger.info(f"Downloading {total} tracks sequentially...")
+    finished = ((index, partial(download_song, (index, entry, total, output_dir, shared_context)))
+                for index, entry in enumerate(entries, 1))
+    try:
+        return _finish_all(finished, entries, json_path, on_progress)
+    except BaseException:
+        _save_progress(entries, json_path)
+        raise
 
-    if downloaded:
-        logger.info(f"Processing metadata and artwork sequentially for {len(downloaded)} downloaded songs...")
-        for index, song in sorted(downloaded, key=lambda item: item[0]):
-            results[_add_metadata(index, total, song)] += 1
-
+def _finish_all(finished, entries, json_path, on_progress):
+    """
+    Adds the tags and artwork of each download, and saves the progress. finished: yields (index, get_result).
+    on_progress(done, total, entry) is called when nothing is left to do for a song.
+    Returns how many songs ended in each way. "metadata_failed": downloaded, but the tags or artwork are missing
+    """
+    results = {"success": 0, "failed": 0, "skipped": 0, "metadata_failed": 0}
+    for done, (index, get_result) in enumerate(finished, 1):
+        result = _get_result(get_result, index, entries)
+        if isinstance(result, dict):
+            results[_add_metadata(index, len(entries), result)] += 1
+        else:
+            results["skipped" if result == "skipped" else "failed"] += 1
+        if result != "skipped":
+            _save_progress(entries, json_path)
+        if on_progress:
+            on_progress(done, len(entries), entries[index - 1])
     if json_path:
         _save_final_state(entries, json_path)
     return results
@@ -92,13 +95,15 @@ def _log_songs(entries):
         state = entry['download_state']
         logger.debug(f"Song #{index}: '{title}' by {artists} | Status: {state['status']} ({state['failure_count']}/{state['attempt_count']} failures)")
 
-def _get_result(future, index, entries):
-    """The result of download_song. A crash counts as a failed song, so the others continue"""
+def _get_result(get_result, index, entries):
+    """The result of download_song. A crash counts as a failed song, so the others continue. A SpotytError stops all"""
     total = len(entries)
     try:
-        result = future.result()
+        result = get_result()
+    except SpotytError:
+        raise
     except Exception as e:
-        logger.error(f"=== FUTURE EXCEPTION === Song #{index}: '{get_song_names(entries[index - 1])[0]}' | Error: {e}")
+        logger.error(f"=== DOWNLOAD EXCEPTION === Song #{index}: '{get_song_names(entries[index - 1])[0]}' | Error: {e}")
         logger.debug("Exception details:", exc_info=True)
         logger.error(f"✗ [{index}/{total}] Download exception: {str(e)}")
         return "failed"
@@ -111,13 +116,6 @@ def _get_result(future, index, entries):
         logger.debug(f"Song #{index}: {result}")
         logger.warning(f"✗ [{index}/{total}] Download failed")
     return result
-
-def _finish_song(entries, index, result, done, json_path, on_progress):
-    """Saves the progress and reports it"""
-    if json_path and result != "skipped":
-        _save(entries, json_path)
-    if on_progress:
-        on_progress(done, len(entries), entries[index - 1])
 
 def _add_metadata(index, total, song):
     """Returns "success" or "metadata_failed" """
@@ -134,20 +132,13 @@ def _add_metadata(index, total, song):
         logger.error(f"⚠ [{index}/{total}] Metadata exception: {str(e)}")
     return "metadata_failed"
 
-def _save(entries, json_path):
-    """Returns False if it fails. That never stops the downloads"""
-    try:
-        save_tracks(entries, json_path)
-        return True
-    except FileError as e:
-        logger.error(str(e))
-        return False
-
-def _save_after_downloads(entries, json_path):
-    if _save(entries, json_path):
-        logger.info(f"JSON state saved after downloads: {len(entries)} entries")
-    else:
-        logger.warning("Failed to save JSON state after downloads")
+def _save_progress(entries, json_path):
+    """If it fails, the downloads continue"""
+    if json_path:
+        try:
+            save_tracks(entries, json_path)
+        except FileError as e:
+            logger.error(str(e))
 
 def _save_final_state(entries, json_path):
     """Raises FileError: without this file, the next run doesn't know what happened"""
@@ -155,53 +146,3 @@ def _save_final_state(entries, json_path):
     logger.info(f"Final JSON state saved: {len(entries)} entries")
     count = Counter(entry['download_state']['status'] for entry in entries)
     logger.info(f"JSON state summary - Completed: {count['completed']}, Failed: {count['failed']}, Skipped: {count['skipped']}")
-
-def download_sequential(entries, output_dir, json_path=None, on_progress=None):
-    """Process songs sequentially (original method). on_progress(done, total, entry)"""
-    logger.debug("Starting sequential processing")
-    
-    total = len(entries)
-    downloaded = []
-    skipped = failed = 0
-
-    logger.debug(f"Starting download phase for {total} tracks")
-    logger.info(f"Downloading {total} tracks sequentially...")
-    
-    # Create basic shared context for sequential mode
-    shared_context = create_shared_context(entries, 1, output_dir)
-    
-    # Download phase
-    for i, entry in enumerate(entries, 1):
-        song_data = (i, entry, total, output_dir, shared_context)
-        result = download_song(song_data)
-        
-        if isinstance(result, dict) and result["status"] == "downloaded":
-            downloaded.append(result)
-        elif result == "skipped":
-            skipped += 1
-        else:
-            failed += 1
-
-        _finish_song(entries, i, result, i, json_path, on_progress)
-
-    # Skipped songs may have updated state too
-    if json_path:
-        _save(entries, json_path)
-
-    logger.debug(f"Download phase complete. Downloaded: {len(downloaded)}, Skipped: {skipped}, Failed: {failed}")
-    logger.info(f"Starting metadata embedding...")
-
-    # Metadata phase
-    done = 0
-    for i, item in enumerate(downloaded, 1):
-        logger.info(f"[{i}/{len(downloaded)}] Processing: {os.path.basename(item['file_path'])}")
-        result = add_tags_and_artwork(item["file_path"], item["entry"])
-        
-        if result == "success":
-            done += 1
-        else:
-            failed += 1
-
-    if json_path:
-        _save_final_state(entries, json_path)
-    return {"success": done, "failed": failed, "skipped": skipped, "metadata_failed": 0}
