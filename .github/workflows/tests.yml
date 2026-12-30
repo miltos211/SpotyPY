@@ -1,11 +1,42 @@
 name: Tests
+# Runs on version tags, such as v1.0.1 or v1.0.1-rc.1, and on merges into main.
+# A merge is skipped if exactly the same code already passed, for example as a tagged candidate.
 on:
   push:
-  pull_request:
+    tags: ["v*"]
+    branches: [main]
 permissions:
   contents: read
+  actions: read
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      needed: ${{ steps.compare.outputs.needed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: compare
+        name: Did this exact code already pass?
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          needed=true
+          if [[ "$GITHUB_REF_TYPE" == branch ]]; then
+            # Compares the files, not the commit, so merge, squash and rebase all work
+            for sha in $(gh run list --workflow tests.yml --status success --limit 50 --json headSha --jq '.[].headSha' || true); do
+              if git diff --quiet "$sha" HEAD 2>/dev/null; then
+                echo "Same code as $sha, which already passed"
+                needed=false
+                break
+              fi
+            done
+          fi
+          echo "needed=$needed" >> "$GITHUB_OUTPUT"
   test:
+    needs: check
+    if: needs.check.outputs.needed == 'true'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
