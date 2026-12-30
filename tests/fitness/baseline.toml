@@ -7,7 +7,7 @@
 "dashboard.py" = 411
 "spoty_exporter_MK1.py" = 328
 "yt_FetchMK1.py" = 920
-"yt_PushMK1.py" = 338
+"yt_PushMK1.py" = 337
 "yt_searchtMK1.py" = 709
 
 [function_lines]
@@ -29,7 +29,7 @@
 "yt_FetchMK1.py::process_metadata_worker" = 86
 "yt_FetchMK1.py::process_songs_threaded" = 151
 "yt_FetchMK1.py::run_cli_mode" = 72
-"yt_PushMK1.py::run_cli_mode" = 66
+"yt_PushMK1.py::run_cli_mode" = 65
 "yt_searchtMK1.py::enrich_track_with_youtube" = 88
 "yt_searchtMK1.py::rate_limited_request" = 62
 "yt_searchtMK1.py::run_cli_mode" = 80

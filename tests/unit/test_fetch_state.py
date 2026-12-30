@@ -216,7 +216,6 @@ class TestTagging:
         monkeypatch.setattr(fetch, step, lambda e, path: song.unlink() or {"status": 200})
         assert fetch.process_metadata_worker(str(song), entry(1), "t") == "failed"
 
-    @pytest.mark.known_bug("the error handler crashes itself (exc_info), so one bad song can stop the run")
     @pytest.mark.parametrize("step", ["tag_from_enriched", "embed_art_from_enriched"])
     def test_step_crashes(self, monkeypatch, song, web, step):
         web.cover()

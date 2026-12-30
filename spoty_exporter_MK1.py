@@ -32,7 +32,7 @@ def print_menu():
     print("0. Exit")
 
 def find_playlist(input_str, playlists):
-    input_str = input_str.strip().lower()
+    input_str = input_str.strip()
 
     # Check if it's an index
     if input_str.isdigit():
@@ -47,7 +47,7 @@ def find_playlist(input_str, playlists):
 
     # Try fuzzy name match
     for p in playlists:
-        if input_str in p["name"].lower():
+        if input_str.lower() in p["name"].lower():
             return p["id"]
 
     return None

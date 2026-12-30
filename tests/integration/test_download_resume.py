@@ -166,7 +166,6 @@ def test_without_a_json_path(tmp_path, ytdlp_command, threads):
     assert process([entry(1)], str(tmp_path))["success"] == 1
 
 
-@pytest.mark.known_bug("one unexpected error in a download thread stops the whole run (exc_info again)")
 def test_a_crashing_song_does_not_stop_threads(tmp_path, monkeypatch):
     monkeypatch.setattr(fetch, "download_song_worker", lambda song: 1 / 0)
     assert fetch.process_songs_threaded([entry(1), entry(2)], str(tmp_path), 2)["failed"] == 2

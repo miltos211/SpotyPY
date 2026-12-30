@@ -85,11 +85,19 @@ def test_one_bad_video_does_not_stop_the_rest(monkeypatch, enriched, youtube, er
     assert youtube.added == ["video000003"]
 
 
-@pytest.mark.known_bug("videos YouTube rejected are counted as added")
 def test_summary_counts_failures(monkeypatch, enriched, youtube, capsys):
     youtube.errors["video000001"] = http_error(404)
     run(monkeypatch, "-i", enriched, "-t", "Mine")
-    assert "Success: 1 videos" in capsys.readouterr().out
+    summary = capsys.readouterr().out
+    assert "Success: 1 videos" in summary and "Failed: 1 videos" in summary
+    assert "Total API queries: 3" in summary
+
+
+def test_menu_counts_failures(enriched, youtube, answers, logs):
+    youtube.errors["video000001"] = http_error(404)
+    answers(str(enriched), "Mine", "private")
+    push.run_interactive_mode()
+    assert "1 of 2 videos added" in logs.text()
 
 
 @pytest.mark.parametrize("error", [http_error(403, "quotaExceeded"), http_error(403, "insufficientPermissions"),

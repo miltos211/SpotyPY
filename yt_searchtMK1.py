@@ -299,7 +299,7 @@ def build_search_query(track: Dict[str, Any]) -> str:
     # Clean up track name (remove common suffixes that might hurt search)
     clean_name = name
     suffixes_to_remove = [
-        " - Remaster", " - 2005 Remaster", " - Remix", " - Radio Version",
+        " - Remaster", " - 2005 Remaster", " - Radio Version",
         " - Original Version", " - LP Mix", " - Extended Version"
     ]
     

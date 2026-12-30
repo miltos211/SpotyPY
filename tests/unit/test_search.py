@@ -57,7 +57,6 @@ def test_query_removes_any_remaster_year():
     assert search.build_search_query({"name": "Song - 2011 Remaster", "artists": ["A"]}) == "A Song"
 
 
-@pytest.mark.known_bug("' - Remix' is removed, so a remix is matched to the original song")
 def test_query_keeps_remix():
     assert "Remix" in search.build_search_query({"name": "Song - Remix", "artists": ["A"]})
 
@@ -287,7 +286,6 @@ class TestLogin:
         login.working.add(None)
         assert search.setup_ytmusic() and login.tried == ["setup", None]
 
-    @pytest.mark.known_bug("the login error handler calls logger.exception, which the scripts' logger doesn't have")
     def test_without_login_after_a_crash(self, login):
         login.error = OSError("x")
         login.working.add(None)

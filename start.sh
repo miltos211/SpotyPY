@@ -348,7 +348,12 @@ main() {
         echo "  $0 \"https://open.spotify.com/playlist/...\" --debug  # URL with debug"
         echo ""
         echo "Or run without arguments to list playlists first:"
-        python spoty_exporter_MK1.py -l $(get_log_flags)
+        # The list is logged at info level, so --quiet would hide it
+        if [[ "$DEBUG_MODE" == true ]]; then
+            python spoty_exporter_MK1.py -l --debug
+        else
+            python spoty_exporter_MK1.py -l
+        fi
         echo ""
         read -p "Enter playlist name, URL, or index: " playlist_input
     else
@@ -368,7 +373,7 @@ main() {
     elif [[ "$playlist_input" =~ ^[0-9]+$ ]]; then
         # For indices, get the actual playlist name first
         print_step "Getting playlist name for index $playlist_input..."
-        actual_name=$(python spoty_exporter_MK1.py -l 2>/dev/null | grep "^$playlist_input\." | sed "s/^$playlist_input\. //" | sed 's/ ([0-9]* tracks)$//')
+        actual_name=$(python spoty_exporter_MK1.py -l 2>/dev/null | sed -n "s/^\[INFO\] $playlist_input\. \(.*\) ([0-9]* tracks)\$/\1/p")
         if [[ -n "$actual_name" ]]; then
             playlist_name=$(clean_filename "$actual_name")
             print_step "Found playlist: $actual_name"

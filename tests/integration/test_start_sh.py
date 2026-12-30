@@ -153,13 +153,11 @@ def test_url_always_gives_the_same_folder(shell, url):
     assert shell.option("fetch", "-o") == "songs/playlist_AbC123"
 
 
-@pytest.mark.known_bug("the log prefix hides the name, so an index gives a new dated folder each run and can't resume")
 def test_index_uses_the_playlist_name(shell):
     shell.run("1")
     assert shell.option("fetch", "-o") == "songs/Rock_Classics"
 
 
-@pytest.mark.known_bug("without arguments the playlist list is requested with --quiet, which hides it")
 def test_no_arguments_shows_playlists(shell):
     shell.run(stdin="Mix\nn")
     assert "Rock Classics" in shell.result.stdout

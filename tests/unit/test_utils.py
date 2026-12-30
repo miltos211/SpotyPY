@@ -167,9 +167,16 @@ class TestLogging:
         assert capsys.readouterr().out.splitlines() == [
             "[INFO] ✓ done", "[INFO] Progress: 1/2", "[INFO] [1/2] x", "[WARNING] w", "[INFO] i", "p"]
 
-    @pytest.mark.known_bug("the adapter rejects exc_info, so error handlers that use it crash themselves")
     def test_adapter_accepts_exc_info(self):
         log.create_logger("adapter").debug("x", exc_info=True)
+
+    def test_adapter_exception_has_a_stack_trace(self, capsys):
+        adapter = log.create_logger("adapter")
+        try:
+            1 / 0
+        except ZeroDivisionError:
+            adapter.exception("broke")
+        assert "[ERROR] broke\nTraceback" in capsys.readouterr().out
 
     def test_thread_id(self, tmp_path):
         from threading import Thread

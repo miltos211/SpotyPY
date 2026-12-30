@@ -231,12 +231,11 @@ def run_cli_mode(args):
     failed_count = 0
     
     for i, video_id in enumerate(video_ids, 1):
-        try:
-            logger.info(f"[{i}/{len(video_ids)}] Adding: https://www.youtube.com/watch?v={video_id}")
-            add_video_to_playlist(yt, playlist_id, video_id)
+        logger.info(f"[{i}/{len(video_ids)}] Adding: https://www.youtube.com/watch?v={video_id}")
+        # Returns None if YouTube rejected the video
+        if add_video_to_playlist(yt, playlist_id, video_id) is not None:
             push_count += 1
-        except Exception as e:
-            logger.warning(f"Failed to add video {video_id}: {e}")
+        else:
             failed_count += 1
 
     print(f"\n=== Summary ===")
@@ -244,7 +243,7 @@ def run_cli_mode(args):
     if failed_count > 0:
         print(f" Failed: {failed_count} videos")
     print(f" Playlist URL: {playlist_url}")
-    print(f" Total API queries: {1 + push_count}")  # 1 for create + N adds
+    print(f" Total API queries: {1 + len(video_ids)}")  # 1 for create + N adds
     
     return True
 
@@ -289,11 +288,11 @@ def run_interactive_mode():
     for i, video_id in enumerate(video_ids, 1):
         logger.debug(f"PUSH {i}/{len(video_ids)} Adding video: https://www.youtube.com/watch?v={video_id}")
         logger.info(f"[{i}/{len(video_ids)}] Adding video: https://www.youtube.com/watch?v={video_id}")
-        add_video_to_playlist(yt, playlist_id, video_id)
-        push_count += 1
+        if add_video_to_playlist(yt, playlist_id, video_id) is not None:
+            push_count += 1
 
-    logger.info(f" Done! {push_count} videos added.")
-    logger.debug(f"Total YouTube API queries: {1 + push_count}")  # 1 for create + N adds
+    logger.info(f" Done! {push_count} of {len(video_ids)} videos added.")
+    logger.debug(f"Total YouTube API queries: {1 + len(video_ids)}")  # 1 for create + N adds
 
 def main():
     global logger

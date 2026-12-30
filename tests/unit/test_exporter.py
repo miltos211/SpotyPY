@@ -36,7 +36,6 @@ def test_find_playlist(text, expected):
     assert exporter.find_playlist(text, LISTS) == expected
 
 
-@pytest.mark.known_bug("--playlist lowercases URLs and IDs, but Spotify IDs are case-sensitive")
 def test_find_playlist_by_url():
     assert exporter.find_playlist(f"https://open.spotify.com/playlist/{ID}", LISTS) == ID
 

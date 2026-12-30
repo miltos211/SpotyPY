@@ -130,21 +130,25 @@ class LoggerAdapter:
     def __init__(self, logger_name: str):
         self.logger = get_logger(logger_name)
     
-    def info(self, message: str):
+    def info(self, message: str, **kwargs):
         """Log info message"""
-        self.logger.info(message)
+        self.logger.info(message, **kwargs)
     
-    def debug(self, message: str):
+    def debug(self, message: str, **kwargs):
         """Log debug message"""
-        self.logger.debug(message)
+        self.logger.debug(message, **kwargs)
     
-    def warning(self, message: str):
+    def warning(self, message: str, **kwargs):
         """Log warning message"""
-        self.logger.warning(message)
+        self.logger.warning(message, **kwargs)
     
-    def error(self, message: str):
+    def error(self, message: str, **kwargs):
         """Log error message"""
-        self.logger.error(message)
+        self.logger.error(message, **kwargs)
+    
+    def exception(self, message: str, **kwargs):
+        """Log error message with the current exception's stack trace"""
+        self.logger.exception(message, **kwargs)
     
     def success(self, message: str):
         """Log success message (as info with prefix)"""
