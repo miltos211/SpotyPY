@@ -6,17 +6,14 @@ from typing import Any, Dict, List
 
 from ytmusicapi import YTMusic
 
+from spotyt.config import HEADERS_FILE, PAUSE_BETWEEN_SEARCHES
 from spotyt.errors import YouTubeError
 from spotyt.log import get_logger
 
 logger = get_logger("music")
 
-MIN_SECONDS_BETWEEN_REQUESTS = 0.1
 rate_limit_lock = threading.Lock()
 last_request_time = 0
-
-# Optional login, made with: ytmusicapi browser --file headers_auth.json
-HEADERS_FILE = "headers_auth.json"
 
 def connect_youtube_music() -> YTMusic:
     """
@@ -67,7 +64,7 @@ def _request(func, query, **options):
     name = getattr(func, '__name__', str(func))
 
     with rate_limit_lock:
-        wait = MIN_SECONDS_BETWEEN_REQUESTS - (time.time() - last_request_time)
+        wait = PAUSE_BETWEEN_SEARCHES - (time.time() - last_request_time)
         if wait > 0:
             time.sleep(wait)
         last_request_time = time.time()

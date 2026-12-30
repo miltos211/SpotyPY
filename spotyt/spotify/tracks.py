@@ -3,6 +3,7 @@ import os
 from datetime import datetime
 from itertools import islice
 
+from spotyt.config import OUT_FOLDER
 from spotyt.errors import SpotifyError
 from spotyt.log import get_logger
 from spotyt.spotify.api import read_items
@@ -54,7 +55,7 @@ def _to_track(track):
         "isrc": track.get("external_ids", {}).get("isrc")
     }
 
-def liked_songs_path(base_dir="out"):
+def liked_songs_path(base_dir=OUT_FOLDER):
     """Returns (folder, file) for today's export: liked_songs_DD-MM-YY/liked_songs_DD-MM-YY.json"""
     name = f"liked_songs_{datetime.now().strftime('%d-%m-%y')}"
     folder = os.path.join(base_dir, name)

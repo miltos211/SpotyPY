@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Optional
 
 from ytmusicapi import YTMusic
 
+from spotyt.config import DEFAULT_THREADS, PAUSE_BETWEEN_SEARCHES
 from spotyt.log import get_logger
 from spotyt.store import get_download_state
 from spotyt.youtube.music import search_music
@@ -105,7 +106,7 @@ def match_track(yt: YTMusic, track: Dict[str, Any], index: int, total: int) -> D
     logger.info(f"    Found: {results[0].get('title')} (ID: {youtube['id']['videoId']})")
     return create_entry(track, youtube)
 
-def match_threaded(tracks: List[Dict[str, Any]], yt: YTMusic, max_workers: int = 3) -> List[Dict[str, Any]]:
+def match_threaded(tracks: List[Dict[str, Any]], yt: YTMusic, max_workers: int = DEFAULT_THREADS) -> List[Dict[str, Any]]:
     """Find the videos for all tracks, several at the same time. Keeps the order"""
     total = len(tracks)
     logger.info(f"Processing {total} tracks with {max_workers} concurrent threads")
@@ -136,5 +137,5 @@ def match_sequential(tracks: List[Dict[str, Any]], yt: YTMusic) -> List[Dict[str
             entries.append(create_entry(track))
 
         if index < total:
-            time.sleep(0.1)  # be respectful to the service
+            time.sleep(PAUSE_BETWEEN_SEARCHES)  # be respectful to the service
     return entries

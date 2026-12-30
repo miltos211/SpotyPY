@@ -5,6 +5,7 @@ import re
 import time
 from urllib.parse import quote
 
+from spotyt.config import DOWNLOAD_TIMEOUT, LYRICS_SEARCH_TIMEOUT
 from spotyt.download.botguard import bot_delay, is_bot_blocked
 from spotyt.log import get_logger
 
@@ -36,7 +37,7 @@ def run_yt_dlp(video_url, output_dir, audio_format="mp3", audio_quality="0", cus
     try:
         ensure_output_dir(output_dir)
         cmd = _build_command(video_url, output_dir, audio_format, audio_quality, custom_filename)
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=DOWNLOAD_TIMEOUT)
         _log_output(result)
 
         if result.returncode == 0:
@@ -55,8 +56,8 @@ def run_yt_dlp(video_url, output_dir, audio_format="mp3", audio_quality="0", cus
         return _explain_failure(result.stderr)
 
     except subprocess.TimeoutExpired:
-        logger.error(f"yt-dlp timeout after 5 minutes for URL: {video_url}")
-        return {"status": 500, "error": "Download timeout (5 minutes)"}
+        logger.error(f"yt-dlp timeout after {DOWNLOAD_TIMEOUT // 60} minutes for URL: {video_url}")
+        return {"status": 500, "error": f"Download timeout ({DOWNLOAD_TIMEOUT // 60} minutes)"}
     except Exception as e:
         logger.exception(f"Unexpected error in yt-dlp download: {str(e)}")
         logger.debug(f"Failed URL: {video_url}")
@@ -186,7 +187,7 @@ def search_youtube_for_lyrics(query, expected_duration=None):
             "--no-warnings"
         ]
         
-        result = subprocess.run(search_cmd, capture_output=True, text=True, timeout=30)
+        result = subprocess.run(search_cmd, capture_output=True, text=True, timeout=LYRICS_SEARCH_TIMEOUT)
         
         # Log search command output for debugging
         if result.stderr.strip():

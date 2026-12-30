@@ -14,7 +14,7 @@ import pytest
 from tests.support import modules
 from tests.support.data import JPEG
 
-# The scripts load .env on import. Values that already exist win, so real credentials never get in.
+# Values that already exist win over .env, so real credentials never get in. The sandbox also hides the real .env.
 DUMMY_ENV = {
     "SPOTIFY_CLIENT_ID": "test", "SPOTIFY_CLIENT_SECRET": "test",
     "SPOTIPY_CLIENT_ID": "test", "SPOTIPY_CLIENT_SECRET": "test",
@@ -45,6 +45,7 @@ def sandbox(tmp_path, monkeypatch):
     monkeypatch.setattr(socket.socket, "connect", blocked)
     monkeypatch.setattr(socket, "create_connection", blocked)
     monkeypatch.setattr(socket, "getaddrinfo", blocked)
+    monkeypatch.setattr(modules.load("config"), "ENV_FILE", tmp_path / ".env")
     monkeypatch.chdir(tmp_path)
     yield
     modules.load("log").reset_logging()

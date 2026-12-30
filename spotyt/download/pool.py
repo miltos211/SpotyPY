@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
 
 from spotyt.audio.files import assign_filenames
+from spotyt.config import DEFAULT_THREADS
 from spotyt.download.worker import add_tags_and_artwork, download_song, get_song_names
 from spotyt.errors import FileError
 from spotyt.log import get_logger
@@ -45,7 +46,7 @@ def download_pool(max_workers, shared_context, save_progress):
     finally:
         executor.shutdown(wait=True)
 
-def download_threaded(entries, output_dir, max_workers=3, json_path=None):
+def download_threaded(entries, output_dir, max_workers=DEFAULT_THREADS, json_path=None):
     """Download several songs at the same time, then add tags and artwork one by one"""
     shared_context = create_shared_context(entries, max_workers)
     _log_songs(entries)

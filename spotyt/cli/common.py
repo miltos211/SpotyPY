@@ -4,6 +4,7 @@ Reduces code duplication across scripts.
 """
 import argparse
 
+from spotyt.config import MAX_THREADS
 from spotyt.errors import SpotytError
 
 def add_common_arguments(parser: argparse.ArgumentParser, script_type: str = "general"):
@@ -40,7 +41,7 @@ def describe_error(error: Exception) -> str:
     """The message to show when a command stops"""
     return str(error) if isinstance(error, SpotytError) else f"Unexpected error: {error}"
 
-def validate_thread_count(thread_count: int, max_threads: int = 8) -> tuple[bool, str]:
+def validate_thread_count(thread_count: int, max_threads: int = MAX_THREADS) -> tuple[bool, str]:
     """
     Validate thread count argument.
     

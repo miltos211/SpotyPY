@@ -63,6 +63,22 @@ class TestCli:
         assert cli.validate_thread_count(count)[0] is valid
 
 
+class TestConfig:
+    def test_env_of_the_current_folder_wins(self, tmp_path, monkeypatch):
+        config = load("config")
+        (tmp_path / "project.env").write_text("SPOTYT_A=project\nSPOTYT_B=project\nSPOTYT_C=project\n")
+        (tmp_path / ".env").write_text("SPOTYT_A=here\nSPOTYT_B=here\n")
+        (tmp_path / "sub").mkdir()
+        monkeypatch.chdir(tmp_path / "sub")
+        monkeypatch.setattr(config, "ENV_FILE", tmp_path / "project.env")
+        for name, value in [("A", "shell"), ("B", ""), ("C", "")]:
+            monkeypatch.setenv(f"SPOTYT_{name}", value)
+            if not value:
+                monkeypatch.delenv(f"SPOTYT_{name}")
+        config.load_env()
+        assert [os.environ[f"SPOTYT_{name}"] for name in "ABC"] == ["shell", "here", "project"]
+
+
 class TestLogging:
     @pytest.mark.parametrize("level, quiet, on_screen", [
         ("DEBUG", False, "DIWE"), ("INFO", False, "IWE"), ("INFO", True, "WE"), ("DEBUG", True, "WE")])

@@ -6,6 +6,7 @@ from typing import List, Dict, Any
 
 from spotyt.cli.common import add_common_arguments, validate_thread_count, create_standard_parser, describe_error, COMMON_EPILOGS
 from spotyt.cli.paths import validate_input_file, validate_output_file
+from spotyt.config import DEFAULT_THREADS, MAX_THREADS
 from spotyt.errors import SpotytError
 from spotyt.store import load_tracks, save_tracks
 from spotyt.youtube.matching import match_sequential, match_threaded
@@ -36,13 +37,13 @@ def prompt_thread_count():
     """Ask user for number of threads to use"""
     while True:
         try:
-            count = input("Number of concurrent searches (1-8, default 3): ").strip()
+            count = input(f"Number of concurrent searches (1-{MAX_THREADS}, default {DEFAULT_THREADS}): ").strip()
             if not count:
-                return 3
+                return DEFAULT_THREADS
             count = int(count)
-            if 1 <= count <= 8:
+            if 1 <= count <= MAX_THREADS:
                 return count
-            print(" Please enter a number between 1 and 8.")
+            print(f" Please enter a number between 1 and {MAX_THREADS}.")
         except ValueError:
             print(" Please enter a valid number.")
 
@@ -102,7 +103,7 @@ def run_cli_mode(args):
         if not output_path:
             return False
 
-        is_valid, error = validate_thread_count(args.threads, max_threads=8)
+        is_valid, error = validate_thread_count(args.threads)
         if not is_valid:
             print(f"ERROR: {error}")
             return False

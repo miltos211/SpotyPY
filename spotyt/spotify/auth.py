@@ -1,17 +1,12 @@
-import os
-from dotenv import load_dotenv
+"""Spotify login."""
 import spotipy
 from spotipy.oauth2 import SpotifyOAuth
 
-# Import proper logging system
+from spotyt.config import load_env
 from spotyt.errors import LoginError
 from spotyt.log import get_logger
 
-# Initialize logger for this module
 logger = get_logger("spotify_auth")
-
-# Load environment variables from .env
-load_dotenv()
 
 # Define all scopes you might need — easy to edit later
 SCOPE = (
@@ -30,6 +25,7 @@ def connect_spotify():
     Will prompt the user the first time via browser.
     """
     logger.debug("Initializing Spotify authentication")
+    load_env()
     try:
         sp = spotipy.Spotify(auth_manager=SpotifyOAuth(scope=SCOPE))
         logger.info("Spotify authentication successful")

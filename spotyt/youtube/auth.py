@@ -1,24 +1,18 @@
+"""YouTube login, only needed to create playlists."""
 import os
 import pickle
-from pathlib import Path
-from dotenv import load_dotenv
+
 from google_auth_oauthlib.flow import InstalledAppFlow
 from google.auth.transport.requests import Request
 from googleapiclient.discovery import build
 
-# Import proper logging system
+from spotyt.config import TOKEN_PATH, load_env
 from spotyt.errors import LoginError, YouTubeError
 from spotyt.log import get_logger
 
-# Initialize logger for this module
 logger = get_logger("youtube_auth")
 
-load_dotenv()
-
 SCOPES = ["https://www.googleapis.com/auth/youtube"]
-
-# The saved login, in the project folder
-TOKEN_PATH = Path(__file__).resolve().parents[2] / "token.pickle"
 
 def is_usable(creds):
     return bool(creds and creds.valid)
@@ -85,6 +79,7 @@ def _login():
         raise LoginError(f"YouTube login failed: {type(e).__name__}: {e}") from e
 
 def _get_client_config():
+    load_env()
     settings = {name: os.getenv(name) for name in ["YT_CLIENT_ID", "YT_CLIENT_SECRET", "YT_REDIRECT_URI"]}
     missing = ", ".join(name for name, value in settings.items() if not value)
     if missing:
