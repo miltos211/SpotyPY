@@ -95,7 +95,7 @@ def test_no_credentials_in_git():
 
 
 def test_credential_files_are_ignored():
-    for name in [".env", "oauth.json", ".lib/youtube/token.pickle", "headers_auth.json", "client_secret.json", ".cache"]:
+    for name in [".env", "oauth.json", load("youtube_auth").TOKEN_PATH, "headers_auth.json", "client_secret.json", ".cache"]:
         result = subprocess.run(["git", "check-ignore", "-q", "--no-index", name], cwd=ROOT)
         assert result.returncode == 0, f"{name} could be committed by accident"
 

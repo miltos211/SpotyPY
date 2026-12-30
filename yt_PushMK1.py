@@ -7,7 +7,7 @@ from dotenv import load_dotenv
 # Add the `.lib` folder to sys.path
 sys.path.append(os.path.join(os.path.dirname(__file__), '.lib'))
 
-from youtube.auth import get_youtube_client
+from spotyt.youtube.auth import get_youtube_client
 from googleapiclient.errors import HttpError
 
 # Import CLI utilities for standardized argument parsing

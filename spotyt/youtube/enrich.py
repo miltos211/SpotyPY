@@ -1,4 +1,4 @@
-from .search import search_youtube_track
+from spotyt.youtube.search import search_youtube_track
 
 # Import proper logging system
 from spotyt.log import get_logger

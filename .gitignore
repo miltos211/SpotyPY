@@ -115,7 +115,6 @@ token.json
 *.gif
 !logo.*
 !icon.*
-.lib/youtube/token.pickle
 
 # Test tools
 .pytest_cache/

@@ -1,5 +1,6 @@
 import os
 import pickle
+from pathlib import Path
 from dotenv import load_dotenv
 from google_auth_oauthlib.flow import InstalledAppFlow
 from google.auth.transport.requests import Request
@@ -16,6 +17,9 @@ load_dotenv()
 
 SCOPES = ["https://www.googleapis.com/auth/youtube"]
 
+# The saved login, in the project folder
+TOKEN_PATH = Path(__file__).resolve().parents[2] / "token.pickle"
+
 def is_usable(creds):
     return bool(creds and creds.valid)
 
@@ -23,13 +27,12 @@ def get_youtube_client():
     """Authenticate via OAuth and return an authorized YouTube API client. Reuses token if available."""
     logger.debug("Initializing YouTube Data API client")
     creds = None
-    token_path = os.path.join(os.path.dirname(__file__), "token.pickle")
 
     # Load token if it exists
-    if os.path.exists(token_path):
-        logger.debug(f"Loading existing YouTube token from: {token_path}")
+    if TOKEN_PATH.exists():
+        logger.debug(f"Loading existing YouTube token from: {TOKEN_PATH}")
         try:
-            with open(token_path, "rb") as token:
+            with open(TOKEN_PATH, "rb") as token:
                 creds = pickle.load(token)
             logger.debug("YouTube token loaded successfully")
         except Exception as e:
@@ -82,9 +85,9 @@ def get_youtube_client():
                 raise
 
         # Save token
-        logger.debug(f"Saving YouTube token to: {token_path}")
+        logger.debug(f"Saving YouTube token to: {TOKEN_PATH}")
         try:
-            with open(token_path, "wb") as token:
+            with open(TOKEN_PATH, "wb") as token:
                 pickle.dump(creds, token)
             logger.info("YouTube token saved successfully")
         except Exception as e:

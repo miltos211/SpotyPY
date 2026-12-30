@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from tests.support.data import track
-from tests.support.modules import load
+from tests.support.modules import ROOT, load
 
 auth = load("youtube_auth")
 search = load("youtube_search")
@@ -23,8 +23,7 @@ class Credentials:
 
 @pytest.fixture
 def google(monkeypatch, tmp_path):
-    """Login keeps its token next to the module, so move the module's address to a temporary folder"""
-    monkeypatch.setattr(auth, "__file__", str(tmp_path / "auth.py"))
+    monkeypatch.setattr(auth, "TOKEN_PATH", tmp_path / "token.pickle")
     monkeypatch.setattr(auth, "build", lambda name, version, credentials: (name, version, credentials))
     logins = []
 
@@ -39,6 +38,10 @@ def google(monkeypatch, tmp_path):
 
     monkeypatch.setattr(auth, "InstalledAppFlow", Flow)
     return SimpleNamespace(token=tmp_path / "token.pickle", logins=logins)
+
+
+def test_token_is_kept_in_the_project_folder():
+    assert auth.TOKEN_PATH == ROOT / "token.pickle"
 
 
 def test_first_login_saves_the_token(google):
