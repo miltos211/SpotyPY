@@ -1,14 +1,14 @@
 """The search command: arguments, menu and summary."""
 import sys
 import os
-import json
 import time
 from typing import List, Dict, Any
 
 from spotyt.cli.common import add_common_arguments, validate_thread_count, create_standard_parser, COMMON_EPILOGS
 from spotyt.cli.paths import validate_input_file, validate_output_file
-from spotyt.youtube.matching import enrich_tracks_with_youtube_music_sequential, enrich_tracks_with_youtube_music_threaded
-from spotyt.youtube.music import setup_ytmusic
+from spotyt.store import load_tracks, save_tracks
+from spotyt.youtube.matching import match_sequential, match_threaded
+from spotyt.youtube.music import connect
 
 # Initialize logger
 logger = None
@@ -58,163 +58,103 @@ def parse_arguments():
     
     return parser.parse_args()
 
+def match_and_save(tracks, yt, thread_count, output_path):
+    """Find the videos, save the enriched JSON and print the summary"""
+    start_time = time.time()
+    if thread_count == 0:
+        entries = match_sequential(tracks, yt)
+    else:
+        entries = match_threaded(tracks, yt, thread_count)
+    duration = time.time() - start_time
+
+    if not save_tracks(entries, str(output_path)):
+        return False
+
+    print_summary(entries)
+    print(f"\nProcessing completed in {duration:.2f} seconds")
+    print(f"Saved enriched data to: {output_path}")
+    print(f"Ready for use with yt_FetchMK1.py!")
+    return True
+
+def get_output_path(args, input_path):
+    """Returns None if the output file can't be written. Default: enriched_output.json next to the input"""
+    is_valid, output_path, error = validate_output_file(args.output or input_path.parent / "enriched_output.json")
+    if not is_valid:
+        logger.error(f"Invalid output file: {error}" if args.output else f"Cannot create default output file: {error}")
+        return None
+    logger.debug(f"Validated output path: {output_path}")
+    return output_path
+
 def run_cli_mode(args):
     """Run in CLI mode with provided arguments"""
-    # Validate input file
     is_valid, input_path, error = validate_input_file(args.input, extensions=['.json'])
     if not is_valid:
         logger.error(f"Invalid input file: {error}")
         return False
-    
-    logger.debug(f"Validated input file: {input_path}")
-    
-    # Load Spotify tracks
-    try:
-        with input_path.open("r", encoding="utf-8") as f:
-            all_tracks = json.load(f)
-    except Exception as e:
-        logger.error(f"Failed to load JSON: {e}")
+
+    tracks = load_tracks(str(input_path))
+    if tracks is None:
         return False
-    
-    if len(all_tracks) == 0:
+    if len(tracks) == 0:
         logger.error("No tracks found in the input file")
         return False
-    
-    logger.info(f"Loaded {len(all_tracks)} tracks from {input_path}")
-    
-    # Setup YouTube Music API
-    yt = setup_ytmusic()
+    logger.info(f"Loaded {len(tracks)} tracks from {input_path}")
+
+    yt = connect()
     if not yt:
         return False
-    
-    # Determine and validate output path
-    if args.output:
-        is_valid, output_path, error = validate_output_file(args.output)
-        if not is_valid:
-            logger.error(f"Invalid output file: {error}")
-            return False
-    else:
-        # Default to enriched_output.json in same directory as input
-        default_output = input_path.parent / "enriched_output.json"
-        is_valid, output_path, error = validate_output_file(default_output)
-        if not is_valid:
-            logger.error(f"Cannot create default output file: {error}")
-            return False
-    
-    logger.debug(f"Validated output path: {output_path}")
-    
-    # Validate thread count
-    thread_count = args.threads
-    is_valid, error = validate_thread_count(thread_count, max_threads=8)
+
+    output_path = get_output_path(args, input_path)
+    if not output_path:
+        return False
+
+    is_valid, error = validate_thread_count(args.threads, max_threads=8)
     if not is_valid:
         print(f"ERROR: {error}")
         return False
-    
-    # Process tracks
-    start_time = time.time()
-    
-    if thread_count == 0:
-        print(f"Starting YouTube Music enrichment for {len(all_tracks)} tracks sequentially...")
-        enriched_tracks = enrich_tracks_with_youtube_music_sequential(all_tracks, yt, verbose=not args.quiet)
-    else:
-        print(f"Starting YouTube Music enrichment for {len(all_tracks)} tracks with {thread_count} threads...")
-        enriched_tracks = enrich_tracks_with_youtube_music_threaded(all_tracks, yt, thread_count)
-    
-    end_time = time.time()
-    duration = end_time - start_time
-    
-    # Save enriched data
-    try:
-        with output_path.open("w", encoding="utf-8") as f:
-            json.dump(enriched_tracks, f, ensure_ascii=False, indent=2)
-        
-        print_summary(enriched_tracks)
-        print(f"\nProcessing completed in {duration:.2f} seconds")
-        print(f"Saved enriched data to: {output_path}")
-        print(f"Ready for use with yt_FetchMK1.py!")
-        logger.info(f"Successfully saved {len(enriched_tracks)} enriched tracks to {output_path}")
-        return True
-        
-    except Exception as e:
-        logger.error(f"Failed to save output: {e}")
+
+    how = f"with {args.threads} threads" if args.threads else "sequentially"
+    print(f"Starting YouTube Music enrichment for {len(tracks)} tracks {how}...")
+    if not match_and_save(tracks, yt, args.threads, output_path):
         return False
+    logger.info(f"Successfully saved {len(tracks)} enriched tracks to {output_path}")
+    return True
 
 def run_interactive_mode():
     """Run in interactive menu mode"""
     while True:
         print_menu()
         choice = input("Choose processing method: ").strip()
-        
+
         if choice == "0":
             print("Goodbye!")
             break
         elif choice not in ["1", "2"]:
             print("Invalid option. Try again.")
             continue
-        
-        # Get input file
+
         filepath = input("Enter path to Spotify JSON file: ").strip()
-        
         if not os.path.isfile(filepath):
             print("ERROR: File not found.")
             continue
-        
-        # Load Spotify tracks
-        try:
-            with open(filepath, "r", encoding="utf-8") as f:
-                all_tracks = json.load(f)
-        except Exception as e:
-            print(f"ERROR: Failed to load JSON: {e}")
+
+        tracks = load_tracks(filepath)
+        if tracks is None:
             continue
-        
-        if len(all_tracks) == 0:
+        if len(tracks) == 0:
             print("ERROR: No tracks found in the input.")
             continue
-        
-        print(f"Loaded {len(all_tracks)} tracks from {filepath}")
-        
-        # Setup YouTube Music API
-        yt = setup_ytmusic()
+        print(f"Loaded {len(tracks)} tracks from {filepath}")
+
+        yt = connect()
         if not yt:
             continue
-        
-        # Get threading option for choice 1
-        if choice == "1":
-            thread_count = prompt_thread_count()
-            print(f"\nStarting YouTube Music enrichment for {len(all_tracks)} tracks with {thread_count} threads...\n")
-        else:
-            print(f"\nStarting YouTube Music enrichment for {len(all_tracks)} tracks sequentially...\n")
-        
-        # Record start time
-        start_time = time.time()
-        
-        # Enrich tracks based on choice
-        if choice == "1":
-            enriched_tracks = enrich_tracks_with_youtube_music_threaded(all_tracks, yt, thread_count)
-        else:
-            enriched_tracks = enrich_tracks_with_youtube_music_sequential(all_tracks, yt, verbose=True)
-        
-        # Record end time
-        end_time = time.time()
-        duration = end_time - start_time
-        
-        # Output file path (same directory as input)
-        output_path = os.path.join(os.path.dirname(filepath), "enriched_output.json")
-        
-        # Save enriched data
-        try:
-            with open(output_path, "w", encoding="utf-8") as f:
-                json.dump(enriched_tracks, f, ensure_ascii=False, indent=2)
-            
-            print_summary(enriched_tracks)
-            print(f"\nProcessing completed in {duration:.2f} seconds")
-            print(f"Saved enriched data to: {output_path}")
-            print(f"Ready for use with yt_FetchMK1.py!")
-            
-        except Exception as e:
-            print(f"ERROR: Failed to save output: {e}")
-        
-        # Ask if user wants to process another file
+
+        thread_count = prompt_thread_count() if choice == "1" else 0
+        how = f"with {thread_count} threads" if thread_count else "sequentially"
+        print(f"\nStarting YouTube Music enrichment for {len(tracks)} tracks {how}...\n")
+        match_and_save(tracks, yt, thread_count, os.path.join(os.path.dirname(filepath), "enriched_output.json"))
+
         another = input("\nProcess another file? (y/n): ").strip().lower()
         if another not in ['y', 'yes']:
             break

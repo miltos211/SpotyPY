@@ -63,7 +63,7 @@ def test_query_keeps_remix():
 def test_metadata_format():
     """The download and playlist steps depend on this exact shape"""
     thumbs = [{"url": f"u{n}", "width": n, "height": n} for n in (1, 2, 3, 4)]
-    assert matching.create_youtube_metadata(hit(thumbnails=thumbs)) == {
+    assert matching.to_youtube_format(hit(thumbnails=thumbs)) == {
         "kind": "youtube#searchResult",
         "etag": "ytmusic_vid",
         "id": {"kind": "youtube#video", "videoId": "vid"},
@@ -78,23 +78,23 @@ def test_metadata_format():
 
 
 def test_metadata_from_other_id_field():
-    assert matching.create_youtube_metadata({"id": "x"})["id"]["videoId"] == "x"
-    assert matching.create_youtube_metadata({"videoId": None}) is None
+    assert matching.to_youtube_format({"id": "x"})["id"]["videoId"] == "x"
+    assert matching.to_youtube_format({"videoId": None}) is None
 
 
 def test_metadata_without_artists():
-    assert matching.create_youtube_metadata(hit(artists=[]))
+    assert matching.to_youtube_format(hit(artists=[]))
 
 
 def test_song_search_comes_first():
     yt = FakeMusic(songs=[hit("song")], anything=[hit("video")])
-    assert music.search_youtube_music(yt, "q")[0]["videoId"] == "song"
+    assert music.search_music(yt, "q")[0]["videoId"] == "song"
     assert yt.queries == [("q", "songs")]
 
 
 def test_general_search_as_fallback():
     yt = FakeMusic(anything=[hit("video")])
-    assert music.search_youtube_music(yt, "q")[0]["videoId"] == "video"
+    assert music.search_music(yt, "q")[0]["videoId"] == "video"
     assert yt.queries == [("q", "songs"), ("q", None)]
 
 
@@ -102,7 +102,7 @@ def test_general_search_as_fallback():
     ("HTTP 429", "rate limited"), ("quota gone", "rate limited"), ("401", "authentication failed"),
     ("Timeout", "timeout"), ("403", "forbidden"), ("weird", "Unknown")])
 def test_search_errors_give_no_results_and_a_hint(caplog, message, hint):
-    assert music.search_youtube_music(FakeMusic(error=RuntimeError(message)), "q" * 101) == []
+    assert music.search_music(FakeMusic(error=RuntimeError(message)), "q" * 101) == []
     assert hint in caplog.text
 
 
@@ -111,15 +111,15 @@ def test_rate_limit(monkeypatch, no_waiting):
     monkeypatch.setattr(music.time, "time", lambda: clock.now)
     monkeypatch.setattr(music, "last_request_time", 0)
     for _ in range(2):
-        music.rate_limited_request(lambda q: {}, "q")
+        music._request(lambda q: {}, "q")
     assert no_waiting == [pytest.approx(0.1)]
     clock.now += 1
-    music.rate_limited_request(lambda q: None, "q")
+    music._request(lambda q: None, "q")
     assert len(no_waiting) == 1
 
 
 def test_enriched_track():
-    result = matching.enrich_track_with_youtube(FakeMusic([hit("a"), hit("b")]), track(1), 1, 1)
+    result = matching.match_track(FakeMusic([hit("a"), hit("b")]), track(1), 1, 1)
     assert result["spotify"] == track(1)
     assert result["youtube"]["id"]["videoId"] == "a"
     assert result["download_state"] == FRESH_STATE
@@ -129,13 +129,13 @@ def test_enriched_track():
     (FakeMusic(), track(1)), (FakeMusic([hit(None)]), track(1)), (FakeMusic([hit()]), track(1, name=""))],
     ids=["no-results", "no-video-id", "no-title"])
 def test_unmatched_track_is_kept(yt, song):
-    result = matching.enrich_track_with_youtube(yt, song, 1, 1)
+    result = matching.match_track(yt, song, 1, 1)
     assert (result["spotify"], result["youtube"], result["download_state"]) == (song, None, FRESH_STATE)
 
 
 ENRICHERS = {
-    "sequential": matching.enrich_tracks_with_youtube_music_sequential,
-    "threaded": lambda tracks, yt: matching.enrich_tracks_with_youtube_music_threaded(tracks, yt, 4),
+    "sequential": matching.match_sequential,
+    "threaded": lambda tracks, yt: matching.match_threaded(tracks, yt, 4),
 }
 
 
@@ -174,7 +174,7 @@ class TestCommand:
 
     @pytest.fixture(autouse=True)
     def fake_music(self, monkeypatch):
-        monkeypatch.setattr(search, "setup_ytmusic", lambda: FakeMusic([hit()]))
+        monkeypatch.setattr(search, "connect", lambda: FakeMusic([hit()]))
 
     @pytest.mark.parametrize("threads", [0, 3])
     def test_writes_enriched_json(self, monkeypatch, source, tmp_path, capsys, threads):
@@ -203,7 +203,7 @@ class TestCommand:
         assert search.run_cli_mode(cli(monkeypatch, "-i", source, "-o", tmp_path)) is False
 
     def test_no_login(self, monkeypatch, source):
-        monkeypatch.setattr(search, "setup_ytmusic", lambda: None)
+        monkeypatch.setattr(search, "connect", lambda: None)
         assert search.run_cli_mode(cli(monkeypatch, "-i", source)) is False
 
     @pytest.mark.parametrize("choice", [["1", "2"], ["2"]])
@@ -256,17 +256,17 @@ class TestConnection:
         """An old oauth.json is ignored: ytmusicapi can't use it without the app's own credentials"""
         (tmp_path / "oauth.json").touch()
         login.working.add(None)
-        assert music.setup_ytmusic() and login.tried == [None]
+        assert music.connect() and login.tried == [None]
 
     def test_browser_headers(self, login, tmp_path):
         (tmp_path / "headers_auth.json").touch()
         login.working |= {None, "headers_auth.json"}
-        assert music.setup_ytmusic() and login.tried == ["headers_auth.json"]
+        assert music.connect() and login.tried == ["headers_auth.json"]
 
     def test_old_browser_headers(self, login, tmp_path):
         (tmp_path / "headers_auth.json").touch()
         login.working.add(None)
-        assert music.setup_ytmusic() and login.tried == ["headers_auth.json", None]
+        assert music.connect() and login.tried == ["headers_auth.json", None]
 
     def test_unreachable(self, login):
-        assert music.setup_ytmusic() is None
+        assert music.connect() is None

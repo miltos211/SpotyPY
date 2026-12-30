@@ -43,7 +43,7 @@ def test_whole_pipeline(tmp_path, monkeypatch, logs, web, ytdlp_command):
     monkeypatch.setattr(load("exporter"), "get_authenticated_client",
                         lambda: FakeSpotify([spotify_item(n, name=name) for n, name in enumerate(["Hello", "Hello", "Ζορμπάς/2"], 1)]))
     monkeypatch.setattr(load("exporter"), "get_user_playlists", lambda sp: {"status": 200, "count": 0, "playlists": []})
-    monkeypatch.setattr(load("search"), "setup_ytmusic",
+    monkeypatch.setattr(load("search"), "connect",
                         lambda: FakeMusic(songs=lambda query: [hit(f"vid{query.split()[1]}")]))
     youtube = FakeYouTube()
     monkeypatch.setattr(load("push"), "get_youtube_client", lambda: youtube)
