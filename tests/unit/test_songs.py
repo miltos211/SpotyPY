@@ -6,6 +6,7 @@ import pytest
 from spotyt import Pipeline
 from tests.support.data import FRESH_STATE, entry, track
 from tests.support.modules import load
+from tests.support.processes import needs_permissions
 
 songs, errors = load("songs"), load("errors")
 
@@ -82,6 +83,7 @@ def test_song_added_by_hand(read, tmp_path):
     assert len(Pipeline(tmp_path).earlier_run("jazz").songs) == 2
 
 
+@needs_permissions
 def test_file_that_cannot_be_read_now(read, tmp_path):
     read(entry(1))
     file = tmp_path / "out" / "jazz-enriched.json"

@@ -11,6 +11,7 @@ from spotyt.models import Playlist
 from tests.integration.test_pipeline import files, music, pipe, pushed, spotify  # noqa: F401 (fixtures)
 from tests.support.data import entry, make_mp3, spotify_item
 from tests.support.modules import load
+from tests.support.processes import needs_permissions
 
 songfiles, worker, store, errors = load("songfiles"), load("worker"), load("store"), load("errors")
 pytestmark = [pytest.mark.usefixtures("web"), pytest.mark.slow]
@@ -29,7 +30,7 @@ def test_same_file_on_macos(pipe, jazz):  # noqa: F811
     assert pipe.download(playlist)["skipped"] == 2
 
 
-@pytest.mark.parametrize("problem", ["no permission", "not an MP3"])
+@pytest.mark.parametrize("problem", [pytest.param("no permission", marks=needs_permissions), "not an MP3"])
 def test_unreadable_file_is_kept(pipe, jazz, problem):  # noqa: F811
     playlist = jazz(entry(1))
     own = make_mp3(playlist.songs_folder / "Song 1.mp3")
@@ -132,6 +133,7 @@ def test_numbered_files_are_found_again(pipe, jazz):  # noqa: F811
     assert pipe.download(playlist)["skipped"] == 1 and len(files(playlist.songs_folder)) == 2
 
 
+@needs_permissions
 def test_private_json_stays_private(pipe, tmp_path):  # noqa: F811
     path = tmp_path / "mine.json"
     path.write_text(json.dumps([entry(1)]))

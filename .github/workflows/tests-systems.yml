@@ -1,6 +1,6 @@
-name: Tests on macOS
+name: Tests on macOS and Windows
 # A workflow of its own, because GitHub sometimes has no free Mac and gives up after about 15 minutes.
-# "Tests" waits for the result and decides what it means (.github/macos_result.sh).
+# "Tests" waits for the results and decides what they mean (.github/system_result.sh).
 on:
   push:
     tags: ["v*"]
@@ -10,7 +10,12 @@ permissions:
   contents: read
 jobs:
   test:
-    runs-on: macos-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

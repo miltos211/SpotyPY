@@ -1,10 +1,10 @@
 """Ctrl+C, timeouts and missing programs: nothing keeps running, and no song is blamed."""
+import sys
 import threading
 import time
 
 import pytest
 
-from tests.conftest import write_executable
 from tests.integration.test_pipeline import music, pipe, spotify  # noqa: F401 (fixtures)
 from tests.support.data import entry, track
 from tests.support.modules import load
@@ -57,16 +57,16 @@ def test_stopped_while_waiting_for_the_same_file(tmp_path, monkeypatch, song):
 @pytest.mark.parametrize("reason", ["timeout", "stop"])
 def test_everything_a_command_started_is_ended(tmp_path, reason):
     """Like the ffmpeg of yt-dlp"""
-    command = write_executable(tmp_path / "parent", f"[ \"$1\" = warm-up ] && exit; (sleep 3; touch '{tmp_path}/late') & touch '{tmp_path}/started'; sleep 9")
-    process.subprocess.run([command, "warm-up"], check=True)  # macOS checks new programs first, which can take seconds
+    child = f"import time, pathlib; time.sleep(3); pathlib.Path({str(tmp_path / 'late')!r}).touch()"
+    parent = f"import subprocess, sys, time, pathlib; subprocess.Popen([sys.executable, '-c', {child!r}]); pathlib.Path({str(tmp_path / 'started')!r}).touch(); time.sleep(9)"
     stop = threading.Event()
     if reason == "stop":
         threading.Timer(1.5, stop.set).start()
     began = time.monotonic()
     with pytest.raises(process.Stopped if reason == "stop" else process.subprocess.TimeoutExpired):
-        process.run_command([str(command)], 1.5 if reason == "timeout" else 60, stop)
+        process.run_command([sys.executable, "-c", parent], 1.5 if reason == "timeout" else 60, stop)
     assert time.monotonic() - began < 2.8 and (tmp_path / "started").exists()
-    time.sleep(2)
+    time.sleep(3)
     assert not (tmp_path / "late").exists()
 
 

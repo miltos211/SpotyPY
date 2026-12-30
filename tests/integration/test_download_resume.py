@@ -1,13 +1,12 @@
 """The download step end to end, with a fake yt-dlp command and fake artwork."""
 import json
-import os
-import signal
 import subprocess
 import sys
 import time
 
 import pytest
 
+from tests.support import processes
 from tests.support.data import JPEG, entry, make_mp3
 from tests.support.modules import ROOT, load
 
@@ -183,6 +182,7 @@ def test_a_crashing_song_does_not_stop_threads(tmp_path, monkeypatch):
 
 # Runs Pipeline in its own process, with artwork served locally
 DRIVER = f"""
+{processes.ALLOW_CTRL_C}
 import sys
 sys.path.insert(0, {str(ROOT)!r})
 from tests.support import modules
@@ -197,25 +197,24 @@ pipeline.download(pipeline.open_file(sys.argv[1], songs_folder=sys.argv[2]))
 """
 
 
-@pytest.mark.parametrize("how", [signal.SIGINT, signal.SIGKILL], ids=["ctrl-c", "kill"])
-def test_stopped_in_the_middle(run, tmp_path, how):
+@pytest.mark.parametrize("stop", [processes.press_ctrl_c, processes.kill], ids=["ctrl-c", "kill"])
+def test_stopped_in_the_middle(run, tmp_path, stop):
     count = 12
     run.ytdlp.plan({f"video{n:06d}": {"delay": 0.15} for n in range(1, count + 1)})
     run.write(*(entry(n) for n in range(1, count + 1)))
     command = [sys.executable, "-c", DRIVER, str(run.json), str(run.songs), str(run.threads)]
 
-    process = subprocess.Popen(command, cwd=tmp_path, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                               start_new_session=True)
+    process = processes.start(command, cwd=tmp_path)
     try:
         deadline = time.time() + 30
         while sum(s == "completed" for s in run.states()) < 3:
             assert time.time() < deadline and process.poll() is None
             time.sleep(0.02)
-        os.killpg(process.pid, how)
+        stop(process)
         process.wait(timeout=20)
     finally:
         if process.poll() is None:
-            os.killpg(process.pid, signal.SIGKILL)
+            processes.kill(process)
             process.wait()
 
     done = {i for i, state in enumerate(run.states(), 1) if state == "completed"}

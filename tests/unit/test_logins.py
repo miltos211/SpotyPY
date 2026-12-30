@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from tests.support.modules import ROOT, load
+from tests.support.processes import WINDOWS, needs_permissions
 
 logins = load("logins")
 
@@ -19,6 +20,7 @@ def path(tmp_path):
     return tmp_path / "home" / ".spotyt" / "youtube.json"
 
 
+@needs_permissions
 def test_only_the_user_can_read_them(path):
     path.parent.mkdir(parents=True, mode=0o755)
     path.write_text("old")
@@ -44,7 +46,7 @@ def test_take_over(path, tmp_path):
     logins.take_over(old, path)
     old.write_text("second")
     logins.take_over(old, path)
-    assert path.read_text() == "first" and mode(path) == 0o600
+    assert path.read_text() == "first" and (WINDOWS or mode(path) == 0o600)
 
 
 def test_deleted_login_does_not_come_back(path, tmp_path):
@@ -52,12 +54,13 @@ def test_deleted_login_does_not_come_back(path, tmp_path):
     old.write_text("login")
     old.chmod(0o644)
     logins.take_over(old, path)
-    assert mode(old) == 0o600
+    assert WINDOWS or mode(old) == 0o600
     path.unlink()
     logins.take_over(old, path)
     assert not path.exists()
 
 
+@needs_permissions
 def test_somebody_elses_login_is_not_used(path, tmp_path, monkeypatch):
     (tmp_path / ".cache").write_text("theirs")
     monkeypatch.setattr(logins.os, "getuid", lambda: -5)

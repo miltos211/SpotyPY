@@ -4,14 +4,11 @@ Keeps every test away from the real accounts, network, songs/ and out/.
 import json
 import os
 import socket
-import stat
-import sys
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from tests.support import modules
+from tests.support import modules, processes
 from tests.support.data import JPEG
 
 # Values that already exist win over .env, so real credentials never get in. The sandbox also hides the real .env.
@@ -135,15 +132,8 @@ class FakeYtDlp:
 def ytdlp_command(tmp_path_factory, monkeypatch):
     """Puts a fake yt-dlp first on PATH"""
     home = tmp_path_factory.mktemp("ytdlp")
-    write_executable(home / "yt-dlp", f'exec "{sys.executable}" "{modules.ROOT}/tests/support/fake_ytdlp.py" "$@"')
-    for tool in ("ffmpeg", "node"):  # only have to be there
-        write_executable(home / tool, "exit 0")
+    for tool in ("yt-dlp", "ffmpeg", "node"):  # the last two only have to be there
+        processes.make_command(home, tool, modules.ROOT / "tests/support/fake_ytdlp.py")
     monkeypatch.setenv("FAKE_YTDLP", str(home))
     monkeypatch.setenv("PATH", f"{home}{os.pathsep}{os.environ['PATH']}")
     return FakeYtDlp(home)
-
-
-def write_executable(path: Path, body):
-    path.write_text(f"#!/bin/bash\n{body}\n", encoding="utf-8")
-    path.chmod(path.stat().st_mode | stat.S_IXUSR)
-    return path

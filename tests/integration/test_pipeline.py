@@ -235,6 +235,7 @@ def test_thread_limits(threads):
 
 def test_output_folder(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))  # the same on Windows
     assert Pipeline().folder == Path.cwd().resolve() and Pipeline("~/x").folder == (tmp_path / "x").resolve()
 
 
@@ -245,6 +246,7 @@ def test_songs_folder_cannot_be_created(pipe):
         pipe.download(result)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="compares with a bash rule; the names are the same on every system")
 @pytest.mark.parametrize("text", ["Rock Classics", "a/b\\c:d", "  x  ", "__x__", "_ _", "a???b", "Été – 90's", "x.", "日本 語", "a|b*c<d>\"e\"", "***"])
 def test_names_of_earlier_runs(text):
     """The rule that named the files up to version 1.0. Otherwise those runs are not found"""
