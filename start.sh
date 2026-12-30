@@ -267,7 +267,7 @@ create_youtube_playlist() {
         if python yt_PushMK1.py -i "$input_file" -t "$playlist_name" -p "private" $log_flags; then
             print_success "YouTube playlist created successfully"
         else
-            print_warning "Failed to create YouTube playlist (this is optional)"
+            print_warning "YouTube playlist was not created or is not complete, see above (this is optional)"
         fi
     else
         print_step "Skipping YouTube playlist creation"

@@ -5,6 +5,9 @@ from spotyt.log import get_logger
 
 logger = get_logger("youtube_playlists")
 
+class QuotaExceeded(Exception):
+    """YouTube accepts nothing more today"""
+
 def create_playlist(youtube, title, privacy):
     logger.debug(f"YouTube API call: playlists().insert(title='{title}', privacy='{privacy}')")
     try:
@@ -53,6 +56,7 @@ def create_playlist(youtube, title, privacy):
         raise
 
 def add_video(youtube, playlist_id, video_id):
+    """Returns None if YouTube rejects the video. Raises QuotaExceeded if every other video would fail too"""
     logger.debug(f"YouTube API call: playlistItems().insert(playlist={playlist_id}, video={video_id})")
     try:
         request = youtube.playlistItems().insert(
@@ -82,6 +86,7 @@ def add_video(youtube, playlist_id, video_id):
         if e.resp.status == 403:
             if 'quotaExceeded' in error_content:
                 logger.error("YouTube API quota exceeded while adding videos")
+                raise QuotaExceeded() from e
             elif 'videoNotFound' in error_content:
                 logger.warning(f"Video {video_id} not found or unavailable on YouTube")
             elif 'playlistItemsNotAccessible' in error_content:
@@ -109,10 +114,18 @@ def get_video_ids(entries):
     ]
 
 def add_videos(youtube, playlist_id, video_ids):
-    """Add all videos, in order. Returns how many YouTube accepted"""
+    """
+    Add all videos, in order. Stops when the daily quota runs out.
+    Returns (added, left): how many YouTube accepted, and how many the quota left out
+    """
     added = 0
     for i, video_id in enumerate(video_ids, 1):
         logger.info(f"[{i}/{len(video_ids)}] Adding: https://www.youtube.com/watch?v={video_id}")
-        if add_video(youtube, playlist_id, video_id) is not None:
-            added += 1
-    return added
+        try:
+            if add_video(youtube, playlist_id, video_id) is not None:
+                added += 1
+        except QuotaExceeded:
+            left = len(video_ids) - i + 1
+            logger.error(f"Stopped: {left} videos were not added. The quota resets at midnight Pacific Time")
+            return added, left
+    return added, 0

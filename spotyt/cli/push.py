@@ -63,13 +63,14 @@ Examples:
     
     return parser.parse_args()
 
-def print_push_summary(added, total, playlist_url):
+def print_push_summary(added, left, total, playlist_url):
+    failed = total - added - left
     print(f"\n=== Summary ===")
     print(f" Success: {added} videos added")
-    if added < total:
-        print(f" Failed: {total - added} videos")
+    if failed > 0:
+        print(f" Failed: {failed} videos")
     print(f" Playlist URL: {playlist_url}")
-    print(f" Total API queries: {1 + total}")  # 1 for create + N adds
+    print(f" Total API queries: {1 + added + failed + (left > 0)}")  # 1 for create + N adds
 
 def run_cli_mode(args):
     """Run in CLI mode with provided arguments"""
@@ -102,9 +103,9 @@ def run_cli_mode(args):
     logger.info(f"✓ Playlist created: {playlist_url}")
 
     logger.info(f"Adding {len(video_ids)} videos to playlist...")
-    added = add_videos(yt, playlist_id, video_ids)
-    print_push_summary(added, len(video_ids), playlist_url)
-    return True
+    added, left = add_videos(yt, playlist_id, video_ids)
+    print_push_summary(added, left, len(video_ids), playlist_url)
+    return added > 0 and left == 0
 
 def run_interactive_mode():
     """Run in interactive menu mode"""
@@ -130,9 +131,8 @@ def run_interactive_mode():
     logger.info(f" Playlist created: https://www.youtube.com/playlist?list={playlist_id}")
 
     logger.info("Adding videos to playlist...")
-    added = add_videos(yt, playlist_id, video_ids)
+    added, _ = add_videos(yt, playlist_id, video_ids)
     logger.info(f" Done! {added} of {len(video_ids)} videos added.")
-    logger.debug(f"Total YouTube API queries: {1 + len(video_ids)}")  # 1 for create + N adds
 
 def main():
     global logger

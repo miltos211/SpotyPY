@@ -76,7 +76,7 @@ def test_private_by_default(monkeypatch, enriched, youtube):
     assert youtube.created["status"] == {"privacyStatus": "private"}
 
 
-@pytest.mark.parametrize("error", [http_error(403, "quotaExceeded"), http_error(403, "videoNotFound"),
+@pytest.mark.parametrize("error", [http_error(403, "videoNotFound"),
                                    http_error(403, "playlistItemsNotAccessible"), http_error(404), http_error(429), OSError("x")])
 def test_one_bad_video_does_not_stop_the_rest(monkeypatch, enriched, youtube, error):
     youtube.errors["video000001"] = error
@@ -90,6 +90,22 @@ def test_summary_counts_failures(monkeypatch, enriched, youtube, capsys):
     summary = capsys.readouterr().out
     assert "Success: 1 videos" in summary and "Failed: 1 videos" in summary
     assert "Total API queries: 3" in summary
+
+
+def test_stops_when_the_quota_runs_out(monkeypatch, enriched, youtube, capsys, caplog):
+    enriched.write_text(json.dumps([entry(n) for n in range(1, 7)]))
+    youtube.errors = {"video000002": http_error(404), "video000004": http_error(403, "quotaExceeded")}
+    assert run(monkeypatch, "-i", enriched, "-t", "Mine") is False
+    assert youtube.added == ["video000001", "video000003"], "nothing may be tried after the quota error"
+    summary = capsys.readouterr().out
+    for line in ["Success: 2 videos", "Failed: 1 videos", "Total API queries: 5"]:
+        assert line in summary
+    assert "3 videos were not added" in caplog.text
+
+
+def test_no_video_added_is_a_failure(monkeypatch, enriched, youtube):
+    youtube.errors = {"video000001": http_error(404), "video000003": http_error(404)}
+    assert run(monkeypatch, "-i", enriched, "-t", "Mine") is False
 
 
 def test_menu_counts_failures(enriched, youtube, answers, logs):
