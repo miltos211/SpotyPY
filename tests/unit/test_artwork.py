@@ -96,6 +96,25 @@ def test_download_retries(web, monkeypatch):
     assert artwork.download_image("u") == {"status": 200, "data": JPEG, "mime_type": "image/jpeg", "size": len(JPEG)}
 
 
+def test_a_web_page_is_no_cover(web, song):
+    """Some servers answer with a page instead of an error. The next source is used"""
+    web.cover()
+    web.pages["https://i.scdn.co/640x640/cover"] = web.Response(b"<html>" + b"x" * 500)
+    web.pages["https://i.scdn.co/300x300/cover"] = web.Response(PNG)
+    assert "not an image" in artwork.download_image("https://i.scdn.co/640x640/cover")["error"]
+    assert artwork.embed_art_from_enriched(entry(1), str(song))["mime_type"] == "image/png"
+
+
+def test_huge_download_is_stopped(web, monkeypatch):
+    monkeypatch.setattr(artwork, "MAX_IMAGE_BYTES", 1_000_000)
+    page = web.Response(JPEG + b"x" * 90_000_000)
+    read = []
+    chunks = page.iter_content(65536)
+    page.iter_content = lambda size: (read.append(chunk) or chunk for chunk in chunks)
+    web.pages["big"] = page
+    assert "bigger than 1 MB" in artwork.download_image("big", max_retries=1)["error"] and len(read) < 20
+
+
 def test_download_gives_up(web):
     assert "after 3 attempts" in artwork.download_image("https://nowhere")["error"]
     assert len(web.requested) == 3
@@ -114,7 +133,7 @@ def test_oembed_without_thumbnail(web):
 
 @pytest.mark.parametrize("data, mime", [
     (JPEG, "image/jpeg"), (PNG, "image/png"), (b"GIF89a", "image/gif"), (b"RIFF....WEBPVP8", "image/webp"),
-    (b"RIFF....WAVE", "image/jpeg"), (b"?", "image/jpeg")])
+    (b"RIFF....WAVE", None), (b"<html>", None), (b"", None)])
 def test_image_format(data, mime):
     assert artwork.detect_image_format(data) == mime
 

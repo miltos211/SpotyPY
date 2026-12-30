@@ -4,13 +4,13 @@
 "spotyt/audio/tagger.py" = 411
 
 [function_lines]
-"spotyt/audio/tagger.py::tag_from_enriched" = 104
-"spotyt/audio/tagger.py::tag_mp3" = 219
+"spotyt/audio/tagger.py::tag_from_enriched" = 102
+"spotyt/audio/tagger.py::tag_mp3" = 214
 "tools/json_sync.py::sync_json_with_mp3s" = 102
 
 [complexity]
-"spotyt/audio/tagger.py::tag_from_enriched" = 26
-"spotyt/audio/tagger.py::tag_mp3" = 51
+"spotyt/audio/tagger.py::tag_from_enriched" = 25
+"spotyt/audio/tagger.py::tag_mp3" = 50
 "tools/json_sync.py::sync_json_with_mp3s" = 11
 
 [library_prints]

@@ -3,14 +3,14 @@ import re
 from mutagen.easyid3 import EasyID3
 from mutagen.id3 import ID3
 from mutagen.mp3 import MP3
-from spotyt.audio.files import edit_copy
+from spotyt.audio.files import edit_copy, own_id
 from spotyt.log import get_logger
 
-# Initialize logger for tagger module
 logger = get_logger('tagger')
 
 # EasyID3 has no explicit field. This is the name other players and tag editors use
 EasyID3.RegisterTXXXKey('explicit', 'ITUNESADVISORY')
+EasyID3.RegisterTXXXKey('own_id', 'SPOTYT_ID')
 
 def clean_string(text, max_length=None):
     """Clean and validate string input"""
@@ -56,6 +56,13 @@ def validate_artist_name(artist):
     
     return True
 
+def _milliseconds(value):
+    """None if it isn't a usable length"""
+    try:
+        return max(int(value), 0) or None
+    except (ValueError, TypeError):
+        return None
+
 def tag_mp3(file_path, metadata):
     """
     Applies metadata to an MP3 file using Spotify metadata.
@@ -69,7 +76,7 @@ def tag_mp3(file_path, metadata):
         "duration_ms": int,
         "explicit": bool,
         "isrc": str,
-        "spotify_id": str,
+        "own_id": str, only used without a spotify_url
         "spotify_url": str
     }
     """
@@ -225,26 +232,21 @@ def tag_mp3(file_path, metadata):
             if isrc and len(isrc) == 12:  # ISRC should be exactly 12 characters
                 audio_tags["isrc"] = isrc
         
-        # Handle duration - convert from milliseconds to seconds for some players
-        if metadata.get("duration_ms"):
-            try:
-                duration_ms = int(metadata["duration_ms"])
-                if duration_ms > 0:
-                    duration_seconds = duration_ms / 1000
-                    audio_tags["length"] = str(int(duration_seconds))
-            except (ValueError, TypeError):
-                pass
-        
+        # Handle duration, in milliseconds
+        length = _milliseconds(metadata.get("duration_ms"))
+        if length:
+            audio_tags["length"] = str(length)
+
         # Handle explicit content flag
         if metadata.get("explicit") is not None:
             audio_tags["explicit"] = "1" if metadata["explicit"] else "0"
         
-        # Handle Spotify ID and URL as custom fields (for reference)
-        # Note: EasyID3 doesn't support "comment" field, so we'll use "website" for URL
         if metadata.get("spotify_url"):
             spotify_url = clean_string(metadata["spotify_url"], max_length=200)
             if spotify_url:
                 audio_tags["website"] = spotify_url
+        elif metadata.get("own_id"):
+            audio_tags["own_id"] = metadata["own_id"]
 
         # Save to file
         logger.debug(f"Saving all tags to file: {file_path}")
@@ -368,10 +370,8 @@ def tag_from_enriched(enriched_entry, file_path):
         if spotify.get("isrc"):
             meta["isrc"] = spotify["isrc"]
         
-        # Spotify ID and URL for reference
-        if spotify.get("id"):
-            meta["spotify_id"] = spotify["id"]
-        
+        # To find the song again
+        meta["own_id"] = own_id(spotify)
         if spotify.get("spotify_url"):
             meta["spotify_url"] = spotify["spotify_url"]
         

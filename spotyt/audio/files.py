@@ -2,6 +2,7 @@
 Which file belongs to which song. Shared by spotyt/download/ and tools/json_sync.py
 so that both always agree on filenames and on what counts as finished.
 """
+import hashlib
 import os
 import re
 import shutil
@@ -63,7 +64,18 @@ def assign_filenames(entries, folder=None):
 
 def _recording(entry, index):
     spotify = entry.get('spotify') or {}
-    return spotify.get('isrc') or spotify.get('id') or f"#{index}"
+    return spotify.get('isrc') or spotify.get('id') or own_id(spotify) or f"#{index}"
+
+
+def own_id(spotify):
+    """
+    Written into files of songs without a Spotify URL, such as the user's own files on Spotify, to find them again.
+    None for a song without a name
+    """
+    if not spotify.get('name'):
+        return None
+    parts = [spotify['name'], *(spotify.get('artists') or []), spotify.get('album'), spotify.get('duration_ms')]
+    return hashlib.sha256(repr(parts).encode('utf-8', 'replace')).hexdigest()[:32]
 
 
 def _possible_names(spotify):
@@ -116,14 +128,24 @@ def check_song_file(path, spotify):
         return UNTAGGED
     if not _is_same_song(tags, spotify):
         return OTHER
-    return COMPLETE if tags.getall('APIC') else NO_COVER
+    return COMPLETE if any(detect_image_format(cover.data) for cover in tags.getall('APIC')) else NO_COVER
+
+
+def detect_image_format(data):
+    """Returns None if it isn't an image that players can show"""
+    if data.startswith(b'RIFF'):
+        return 'image/webp' if data[8:12] == b'WEBP' else None
+    starts = {b'\xff\xd8\xff': 'image/jpeg', b'\x89PNG\r\n\x1a\n': 'image/png', b'GIF8': 'image/gif'}
+    return next((mime for start, mime in starts.items() if data.startswith(start)), None)
 
 
 def _is_same_song(tags, spotify):
     urls = [frame.url for frame in tags.getall('WOAR')]
     isrcs = [str(text) for frame in tags.getall('TSRC') for text in frame.text]
+    own_ids = [str(text) for frame in tags.getall('TXXX:SPOTYT_ID') for text in frame.text]
     return bool((spotify.get('spotify_url') and spotify['spotify_url'] in urls)
-                or (spotify.get('isrc') and spotify['isrc'] in isrcs))
+                or (spotify.get('isrc') and spotify['isrc'] in isrcs)
+                or own_id(spotify) in own_ids)
 
 
 def work_folder(folder):

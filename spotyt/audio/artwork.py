@@ -7,25 +7,14 @@ import time
 from urllib.parse import urlparse
 import mimetypes
 
-from spotyt.audio.files import edit_copy
+from spotyt.audio.files import detect_image_format, edit_copy
 # Import proper logging system
 from spotyt.log import get_logger
 
 # Initialize logger for this module
 logger = get_logger("artwork")
 
-def detect_image_format(image_data):
-    """Detect image format from binary data"""
-    if image_data.startswith(b'\xff\xd8\xff'):
-        return 'image/jpeg'
-    elif image_data.startswith(b'\x89PNG\r\n\x1a\n'):
-        return 'image/png'
-    elif image_data.startswith(b'GIF8'):
-        return 'image/gif'
-    elif image_data.startswith(b'RIFF') and b'WEBP' in image_data[:12]:
-        return 'image/webp'
-    else:
-        return 'image/jpeg'  # Default fallback
+MAX_IMAGE_BYTES = 10_000_000
 
 def get_youtube_thumbnail_urls(youtube_data):
     """Extract thumbnail URLs from YouTube data in order of preference"""
@@ -100,22 +89,15 @@ def download_image(image_url, max_retries=3):
     
     for attempt in range(max_retries):
         try:
-            response = requests.get(
-                image_url, 
-                headers=headers, 
-                timeout=15,
-                allow_redirects=True
-            )
-            response.raise_for_status()
-            
-            # Check if we got actual image data
-            content = response.content
+            content = _get_limited(image_url, headers)
             if len(content) < 100:  # Too small to be a real image
                 raise Exception(f"Downloaded content too small ({len(content)} bytes)")
             
             # Detect actual image format
             mime_type = detect_image_format(content)
-            
+            if not mime_type:
+                raise Exception("Downloaded content is not an image")
+
             return { 
                 "status": 200, 
                 "data": content, 
@@ -131,6 +113,17 @@ def download_image(image_url, max_retries=3):
     
     return { "status": 400, "error": "Max retries exceeded" }
 
+def _get_limited(url, headers):
+    """The content behind the URL. Raises an exception if it is too big for a cover"""
+    content = b""
+    with requests.get(url, headers=headers, timeout=15, allow_redirects=True, stream=True) as response:
+        response.raise_for_status()
+        for chunk in response.iter_content(65536):
+            content += chunk
+            if len(content) > MAX_IMAGE_BYTES:
+                raise Exception(f"Image bigger than {MAX_IMAGE_BYTES // 1_000_000} MB")
+    return content
+
 def embed_cover_art(file_path, image_bytes, mime_type='image/jpeg'):
     """
     Embeds image_bytes into the given MP3 file as album artwork.
@@ -141,7 +134,7 @@ def embed_cover_art(file_path, image_bytes, mime_type='image/jpeg'):
         if not os.path.exists(file_path):
             return { "status": 400, "error": "MP3 file does not exist" }
         
-        if not image_bytes or len(image_bytes) < 100:
+        if not image_bytes or len(image_bytes) < 100 or not detect_image_format(image_bytes):
             return { "status": 400, "error": "Invalid image data" }
         
         return edit_copy(file_path, lambda copy: _add_cover(copy, image_bytes, mime_type))

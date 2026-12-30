@@ -11,7 +11,7 @@ A comprehensive Python application that transfers Spotify playlists to YouTube M
 - 🚀 **Multi-threaded Processing** - Concurrent downloads for maximum speed
 - 🐛 **Advanced Debugging** - Comprehensive logging system with configurable levels
 - 🖥️ **Multiple Interfaces** - Menu, `spotyt` command and Python library
-- 📱 **Cross-platform** - Works on Windows, macOS, and Linux
+- 📱 **Cross-platform** - Tested on macOS and Linux. Windows should work, but is not tested yet
 - 🔒 **Thread-safe Operations** - Robust concurrent processing without race conditions
 - 🤖 **Smart Bot Detection** - Automatic YouTube anti-bot recovery with context-aware delays
 - ❤️ **Liked Songs Support** - Export and process your Spotify liked songs library
@@ -27,7 +27,7 @@ A comprehensive Python application that transfers Spotify playlists to YouTube M
 **Liked Songs Integration** ❤️
 - **Complete library access** - export all your Spotify liked songs
 - **Date-based organization** - automatic `liked_songs_DD-MM-YY/` folder structure
-- **Test limiting** - `--limit N` for safe testing with large libraries
+- **Test limiting** - `--limit N` for safe testing with large libraries, in files of its own
 - **Full pipeline support** - works with all existing processing features
 
 **Enhanced JSON Structure**
@@ -83,6 +83,7 @@ spotyt download "My Playlist"
 
 A playlist is chosen by its name (or a part of it), number, URL or ID. The files are named after what you typed,
 so use the same one for every step. `spotyt status "My Playlist"` shows that name and whether there is an earlier run.
+If two playlists would get the same files, the second one gets its Spotify ID added to the name.
 `-o FOLDER` puts `out/` and `songs/` somewhere else.
 
 ### From Python
@@ -100,7 +101,8 @@ except SpotytError as error:
     print(error)
 ```
 
-The library prints nothing by itself. `download(playlist, on_progress=...)` calls your function after each song,
+`counts` has `success`, `skipped` (already there), `unavailable` (no video was found, or it failed too often), `failed`
+and `metadata_failed` (downloaded, but tags or artwork are missing). The library never prints or asks anything. `download(playlist, on_progress=...)` calls your function after each song,
 and `spotyt.log.setup_logging("my_script")` turns on the usual messages.
 
 ## 🔧 Advanced Configuration
@@ -176,6 +178,7 @@ The application includes an advanced bot detection recovery system that automati
 
 - **Python 3.11+**
 - **Node.js** - Used by yt-dlp for YouTube downloads
+- **ffmpeg** - Used by yt-dlp to make MP3s
 - **yt-dlp** (2026.12.6 or newer) - YouTube audio extraction
 - **Spotify API credentials** - Developer account required
 - **YouTube Music API** - Searching needs no login. Optional: `ytmusicapi browser --file headers_auth.json`
@@ -209,6 +212,8 @@ Everything is built on the `spotyt` library, and each part on top of it can be r
 - `spotyt/download/` - Downloads with yt-dlp: threads, one song, bot check delays
 - `spotyt/store.py` - The JSON file and the download state of each song
 - `spotyt/audio/` - Tags, artwork, song filenames and checks of MP3s on disk
+- `spotyt/songs.py` - Checks the songs of a JSON file when it is loaded
+- `spotyt/names.py`, `spotyt/locks.py`, `spotyt/logins.py`, `spotyt/threads.py` - Names of the files, one run at a time, saved logins, stopping
 - `spotyt/config.py`, `spotyt/errors.py`, `spotyt/log.py` - Settings, errors and logging
 - `tools/` - Helpers for checking and repairing earlier runs
 
@@ -221,7 +226,7 @@ The enriched JSON files now include persistent download state tracking for intel
     "spotify": { "name": "Song", "artists": ["Artist"], ... },
     "youtube": { "id": {"videoId": "abc123"}, ... },
     "download_state": {
-      "status": "pending",           // pending, downloading, completed, failed
+      "status": "pending",           // pending, completed, failed, skipped
       "attempt_count": 0,            // Total download attempts
       "failure_count": 0,            // Number of failures
       "last_error": null,            // Last error type (DL_BOT_DETECTED, etc.)
@@ -234,6 +239,8 @@ The enriched JSON files now include persistent download state tracking for intel
 ```
 
 **Backward Compatibility**: All existing JSON files work unchanged - missing fields use safe defaults.
+If you edit a file and a song can't be used, the error says which one, and the file is left alone.
+Songs whose search failed have `"search_failed": true` and are searched again by the next download.
 
 ### YouTube API Strategy - Quota Optimization
 
@@ -256,7 +263,7 @@ Export and process your complete Spotify liked songs library with automatic orga
 ### Features
 - **Complete Library Export** - Access all your liked songs via Spotify API
 - **Date-Based Organization** - Automatic folder creation: `liked_songs_DD-MM-YY/`
-- **Test Limiting** - Process subset of songs for testing: `--limit 10`
+- **Test Limiting** - Process subset of songs for testing: `--limit 10`. They get files of their own (`liked_songs_DD-MM-YY_first_10`)
 - **Full Pipeline Support** - Works with all existing download and processing features
 - **Resume Capability** - Interrupted processing can be resumed from where it stopped
 
@@ -298,12 +305,19 @@ This design prioritizes **cost efficiency** and **rate limit resilience** while 
    SPOTIPY_CLIENT_SECRET=your_client_secret
    SPOTIPY_REDIRECT_URI=http://127.0.0.1:8888/callback  # the same as in your Spotify app
    ```
+   It has to be an address on this computer with a port, so that the browser can finish the login.
+4. Keep it private: `chmod 600 .env`
 
 ### 2. YouTube Setup (Optional)
 Required only for playlist creation; searching and downloading need no login:
 1. Enable YouTube Data API v3 
 2. Create an OAuth client ID
 3. Add `YT_CLIENT_ID`, `YT_CLIENT_SECRET` and `YT_REDIRECT_URI` to `.env`
+
+### Saved logins
+Logins are kept in `~/.spotyt/`, readable only by you. Delete a file there to log in again.
+A Spotify login of an earlier version (`.cache` in the project) is copied there. For YouTube you log in once more;
+the old `token.pickle` is no longer used and can be deleted.
 
 ### 3. Directory Structure
 The application creates:

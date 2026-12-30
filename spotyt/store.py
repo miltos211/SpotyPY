@@ -59,20 +59,26 @@ def file_version(path):
     return info.st_mtime_ns, info.st_size, info.st_ino
 
 def get_download_state(entry):
-    """Initialize download_state if it doesn't exist"""
-    if 'download_state' not in entry:
-        entry['download_state'] = {
-            "status": "pending",
-            "attempt_count": 0,
-            "failure_count": 0,
-            "last_error": None,
-            "last_attempt": None,
-            "delays_applied": [],
-            "file_path": None,
-            "file_size": None,
-            "completed_at": None
-        }
-    return entry['download_state']
+    """The state of a song. Adds what is missing"""
+    state = entry.setdefault('download_state', {})
+    if isinstance(state, dict):
+        for key, value in _new_state().items():
+            if state.get(key) is None:
+                state[key] = value
+    return state
+
+def _new_state():
+    return {
+        "status": "pending",
+        "attempt_count": 0,
+        "failure_count": 0,
+        "last_error": None,
+        "last_attempt": None,
+        "delays_applied": [],
+        "file_path": None,
+        "file_size": None,
+        "completed_at": None
+    }
 
 def forget_missing_tools(download_state):
     """Earlier versions blamed the song when yt-dlp wasn't installed"""

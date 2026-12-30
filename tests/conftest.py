@@ -45,7 +45,12 @@ def sandbox(tmp_path, monkeypatch):
     monkeypatch.setattr(socket, "create_connection", blocked)
     monkeypatch.setattr(socket, "getaddrinfo", blocked)
     monkeypatch.setattr(modules.load("config"), "ENV_FILE", tmp_path / ".env")
-    monkeypatch.setattr(modules.load("spotify_auth"), "SPOTIFY_LOGIN", tmp_path / ".cache")
+    logins = {"SPOTIFY_LOGIN": tmp_path / "logins" / "spotify.json", "OLD_SPOTIFY_LOGIN": tmp_path / "old" / ".cache",
+              "YOUTUBE_LOGIN": tmp_path / "logins" / "youtube.json"}
+    for role in ("config", "spotify_auth", "youtube_auth"):
+        for name, path in logins.items():
+            if hasattr(modules.load(role), name):
+                monkeypatch.setattr(modules.load(role), name, path)
     monkeypatch.chdir(tmp_path)
     yield
     modules.load("log").reset_logging()
@@ -70,6 +75,15 @@ class Response:
 
     def json(self):
         return self.payload
+
+    def iter_content(self, size):
+        return (self.content[start:start + size] for start in range(0, len(self.content), size))
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *error):
+        pass
 
 
 @pytest.fixture

@@ -14,7 +14,7 @@ Thank you for your interest in contributing to SpotifyToYT!
 
 ### Prerequisites
 - Python 3.11+
-- Node.js
+- Node.js and ffmpeg
 - yt-dlp
 - Spotify API credentials
 

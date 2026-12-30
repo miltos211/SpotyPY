@@ -2,9 +2,10 @@
 import spotipy
 from spotipy.oauth2 import SpotifyOAuth, SpotifyOauthError
 
-from spotyt.config import SPOTIFY_LOGIN, load_env
+from spotyt.config import OLD_SPOTIFY_LOGIN, SPOTIFY_LOGIN, load_env
 from spotyt.errors import LoginError
 from spotyt.log import get_logger
+from spotyt.logins import private_folder, take_over
 
 logger = get_logger("spotify_auth")
 
@@ -19,6 +20,12 @@ SCOPE = (
     "user-library-read"
 )
 
+class BrowserLogin(SpotifyOAuth):
+    """Only logs in with the browser. Spotipy would also ask in the terminal, where maybe nobody is"""
+    def _get_auth_response_interactive(self, open_browser=False):
+        raise LoginError("SPOTIPY_REDIRECT_URI has to be an address on this computer with a port, "
+                         "for example http://127.0.0.1:8888/callback. It is now " + str(self.redirect_uri))
+
 def connect_spotify():
     """
     Returns a Spotify client. Opens the browser if there is no saved login, or if Spotify no longer accepts it.
@@ -27,11 +34,15 @@ def connect_spotify():
     logger.debug("Initializing Spotify authentication")
     load_env()
     try:
-        login = SpotifyOAuth(scope=SCOPE, cache_path=str(SPOTIFY_LOGIN))
+        take_over(OLD_SPOTIFY_LOGIN, SPOTIFY_LOGIN)
+        private_folder(SPOTIFY_LOGIN)
+        login = BrowserLogin(scope=SCOPE, cache_path=str(SPOTIFY_LOGIN))
         _check_saved_login(login)
         sp = spotipy.Spotify(auth_manager=login)
         logger.info("Spotify authentication successful")
         return sp
+    except LoginError:
+        raise
     except Exception as e:
         raise LoginError(f"Spotify authentication failed: {type(e).__name__}: {e}") from e
 

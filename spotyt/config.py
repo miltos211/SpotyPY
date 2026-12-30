@@ -9,10 +9,11 @@ PROJECT = Path(__file__).resolve().parents[1]
 OUT_FOLDER = "out"
 SONGS_FOLDER = "songs"
 
-# Logins
+# Logins, see logins.py
 ENV_FILE = PROJECT / ".env"
-SPOTIFY_LOGIN = PROJECT / ".cache"
-TOKEN_PATH = PROJECT / "token.pickle"  # YouTube
+SPOTIFY_LOGIN = Path.home() / ".spotyt" / "spotify.json"
+YOUTUBE_LOGIN = Path.home() / ".spotyt" / "youtube.json"
+OLD_SPOTIFY_LOGIN = PROJECT / ".cache"  # of earlier versions
 HEADERS_FILE = "headers_auth.json"  # YouTube Music, optional. Made with: ytmusicapi browser --file headers_auth.json
 
 # Songs handled at the same time. 0 means one by one

@@ -1,12 +1,12 @@
 """Google login for the YouTube Data API."""
-import pickle
+import json
 from types import SimpleNamespace
 
 import pytest
 
-from tests.support.modules import ROOT, load
+from tests.support.modules import load
 
-auth, errors = load("youtube_auth"), load("errors")
+auth, errors, save = load("youtube_auth"), load("errors"), load("logins").save_login
 
 
 class Credentials:
@@ -18,10 +18,18 @@ class Credentials:
             raise RuntimeError("revoked")
         self.valid = True
 
+    def to_json(self):
+        return json.dumps(vars(self))
+
+    @classmethod
+    def from_authorized_user_file(cls, path, scopes):
+        with open(path, encoding="utf-8") as file:
+            return cls(**json.load(file))
+
 
 @pytest.fixture
-def google(monkeypatch, tmp_path):
-    monkeypatch.setattr(auth, "TOKEN_PATH", tmp_path / "token.pickle")
+def google(monkeypatch):
+    monkeypatch.setattr(auth, "Credentials", Credentials)
     monkeypatch.setattr(auth, "build", lambda name, version, credentials: (name, version, credentials))
     logins = []
 
@@ -31,15 +39,12 @@ def google(monkeypatch, tmp_path):
             logins.append(config)
             return Flow()
 
-        def run_local_server(self, port):
+        def run_local_server(self, port, authorization_prompt_message):
+            assert authorization_prompt_message is None, "the library never prints"
             return Credentials()
 
     monkeypatch.setattr(auth, "InstalledAppFlow", Flow)
-    return SimpleNamespace(token=tmp_path / "token.pickle", logins=logins)
-
-
-def test_token_is_kept_in_the_project_folder():
-    assert auth.TOKEN_PATH == ROOT / "token.pickle"
+    return SimpleNamespace(token=auth.YOUTUBE_LOGIN, logins=logins)
 
 
 def test_first_login_saves_the_token(google):
@@ -55,19 +60,19 @@ def test_first_login_saves_the_token(google):
     (Credentials(valid=False, expired=True, refresh_token="r", refresh_works=False), 1),
 ], ids=["valid", "refreshed", "revoked"])
 def test_saved_token(google, creds, logins):
-    google.token.write_bytes(pickle.dumps(creds))
+    save(google.token, creds.to_json())
     assert auth.connect_youtube()[2].valid
     assert len(google.logins) == logins
 
 
 def test_unrefreshable_token(google):
-    google.token.write_bytes(pickle.dumps(Credentials(valid=False)))
+    save(google.token, Credentials(valid=False).to_json())
     assert auth.connect_youtube()[2].valid
     assert len(google.logins) == 1
 
 
 def test_corrupt_token_means_new_login(google):
-    google.token.write_bytes(b"garbage")
+    save(google.token, "garbage")
     auth.connect_youtube()
     assert len(google.logins) == 1
 
@@ -83,11 +88,25 @@ def test_login_and_client_failures_are_raised(google, monkeypatch):
     with pytest.raises(errors.YouTubeError):
         auth.connect_youtube()
     google.token.unlink()
-    monkeypatch.setattr(auth.InstalledAppFlow, "run_local_server", lambda self, port: 1 / 0)
+    monkeypatch.setattr(auth.InstalledAppFlow, "run_local_server", lambda self, **options: 1 / 0)
     with pytest.raises(errors.LoginError):
         auth.connect_youtube()
 
 
 def test_unsaved_token_is_not_fatal(google, monkeypatch):
-    monkeypatch.setattr(auth.pickle, "dump", lambda *a: 1 / 0)
+    monkeypatch.setattr(auth, "save_login", lambda *a: 1 / 0)
     assert auth.connect_youtube()
+
+
+def test_real_credentials_survive_saving():
+    """With Google's own class, which the other tests replace"""
+    creds = auth.Credentials("token", refresh_token="r", token_uri="https://t", client_id="c", client_secret="s", scopes=auth.SCOPES)
+    auth._save_token(creds)
+    assert (auth._load_token().refresh_token, auth._load_token().token) == ("r", "token")
+
+
+def test_login_file_of_an_earlier_version_is_never_opened(google, tmp_path):
+    """Loading a pickle can run any code"""
+    (tmp_path / "token.pickle").write_bytes(b"cos\nsystem\n(S'touch hacked'\ntR.")
+    auth.connect_youtube()
+    assert len(google.logins) == 1 and not (tmp_path / "hacked").exists()

@@ -1,14 +1,15 @@
 """YouTube login, only needed to create playlists."""
 import os
-import pickle
 
 from google_auth_oauthlib.flow import InstalledAppFlow
 from google.auth.transport.requests import Request
+from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 
-from spotyt.config import TOKEN_PATH, load_env
+from spotyt.config import YOUTUBE_LOGIN, load_env
 from spotyt.errors import LoginError, YouTubeError
 from spotyt.log import get_logger
+from spotyt.logins import save_login
 
 logger = get_logger("youtube_auth")
 
@@ -38,14 +39,13 @@ def connect_youtube():
 
 def _load_token():
     """Returns None if there is no saved login"""
-    if not TOKEN_PATH.exists():
+    if not YOUTUBE_LOGIN.exists():
         logger.debug("No existing YouTube token found - will need OAuth authentication")
         return None
 
-    logger.debug(f"Loading existing YouTube token from: {TOKEN_PATH}")
+    logger.debug(f"Loading existing YouTube token from: {YOUTUBE_LOGIN}")
     try:
-        with open(TOKEN_PATH, "rb") as token:
-            creds = pickle.load(token)
+        creds = Credentials.from_authorized_user_file(str(YOUTUBE_LOGIN), SCOPES)
         logger.debug("YouTube token loaded successfully")
         return creds
     except Exception as e:
@@ -72,7 +72,7 @@ def _login():
     try:
         flow = InstalledAppFlow.from_client_config(config, SCOPES)
         logger.info("Starting local OAuth server for YouTube authentication...")
-        creds = flow.run_local_server(port=0)
+        creds = flow.run_local_server(port=0, authorization_prompt_message=None)  # which it would print
         logger.info("YouTube OAuth authentication completed successfully")
         return creds
     except Exception as e:
@@ -97,10 +97,9 @@ def _get_client_config():
     }
 
 def _save_token(creds):
-    logger.debug(f"Saving YouTube token to: {TOKEN_PATH}")
+    logger.debug(f"Saving YouTube token to: {YOUTUBE_LOGIN}")
     try:
-        with open(TOKEN_PATH, "wb") as token:
-            pickle.dump(creds, token)
+        save_login(YOUTUBE_LOGIN, creds.to_json())
         logger.info("YouTube token saved successfully")
     except Exception as e:
         logger.error(f"Failed to save YouTube token: {type(e).__name__}: {e}")

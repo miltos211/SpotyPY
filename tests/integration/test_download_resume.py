@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from tests.support.data import entry, make_mp3
+from tests.support.data import JPEG, entry, make_mp3
 from tests.support.modules import ROOT, load
 
 pool, store = load("pool"), load("store")
@@ -227,3 +227,13 @@ def test_stopped_in_the_middle(run, tmp_path, how):
     assert subprocess.run(command, cwd=tmp_path, stdout=subprocess.DEVNULL).returncode == 0
     assert run.check() == ["complete"] * count
     assert not done & {int(v[5:]) for v in run.ytdlp.calls()}, "finished songs must not be downloaded again"
+
+
+def test_songs_without_any_id_are_recognised(run, web):
+    """For example the user's own files on Spotify"""
+    web.pages.update({f"https://img/{n}.jpg": web.Response(JPEG) for n in (1, 2, 3)})
+    unknown = {"spotify_url": None, "isrc": None, "id": None}
+    run.write(entry(1, **unknown), entry(2, name="Song 1", **unknown), entry(3, name=None, **unknown))
+    assert run()["success"] == 3
+    run.write(entry(1, **unknown), entry(2, name="Song 1", **unknown))
+    assert (run()["skipped"], len(run.files())) == (2, 3)

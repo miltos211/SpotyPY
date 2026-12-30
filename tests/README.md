@@ -8,13 +8,13 @@ python -m pytest --cov              # with coverage (must stay above 94%)
 ```
 
 Tests never touch the network, your accounts, `songs/` or `out/`. Each one runs in a temporary folder
-with dummy credentials, and a fake `yt-dlp` stands in for the real one. So they can't tell you
+with dummy credentials and logins (never those in `~/.spotyt`), and a fake `yt-dlp` stands in for the real one. So they can't tell you
 whether Spotify or YouTube changed something: try a small real playlist for that.
 
 | Folder | What it checks |
 | --- | --- |
 | `unit/` | One part at a time |
-| `integration/` | Whole steps: resume, Ctrl+C, `kill -9`, the menu, and the full pipeline |
+| `integration/` | Whole steps: resume, Ctrl+C, `kill -9`, two runs at once, failed searches, the menu, and the full pipeline |
 | `fitness/` | The architecture itself |
 | `support/` | Test data and fakes. `modules.py` says where each part lives: update it when files move |
 

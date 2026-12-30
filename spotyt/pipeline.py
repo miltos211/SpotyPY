@@ -8,16 +8,17 @@ from pathlib import Path
 
 from spotyt.config import DEFAULT_THREADS, MAX_THREADS, OUT_FOLDER
 from spotyt.download.pool import download_sequential, download_threaded
-from spotyt.errors import FileError, SpotytError, YouTubeError
+from spotyt.errors import DamagedFile, FileError, SpotytError, YouTubeError
 from spotyt.locks import locked
 from spotyt.log import get_logger
 from spotyt.models import Playlist
 from spotyt.names import LIKED_SONGS
+from spotyt.songs import load_songs
 from spotyt.spotify.auth import connect_spotify
 from spotyt.spotify.finder import PlaylistFinder
 from spotyt.spotify.playlists import get_playlists
 from spotyt.spotify.tracks import get_liked_songs, get_playlist_tracks, liked_songs_path
-from spotyt.store import file_version, load_tracks, remove_temp_files, save_tracks
+from spotyt.store import file_version, remove_temp_files, save_tracks
 from spotyt.youtube.auth import connect_youtube
 from spotyt.youtube.matching import keep_earlier, match_sequential, match_threaded, search_again
 from spotyt.youtube.music import connect_youtube_music
@@ -112,8 +113,7 @@ class Pipeline:
             songs = self._match(tracks)
             if all(song.get("search_failed") for song in songs):
                 raise YouTubeError("YouTube Music answered none of the searches. Nothing was changed, try again later")
-            earlier = self._read_enriched(replace(playlist, songs=[]))
-            keep_earlier(songs, earlier.songs if earlier else [])
+            keep_earlier(songs, self._earlier_songs(playlist))
             save_tracks(songs, str(playlist.enriched_file))
         playlist.songs = songs
         logger.info(f"✓ Found videos for {len(get_video_ids(songs))} of {len(songs)} songs, saved to {playlist.enriched_file}")
@@ -185,7 +185,7 @@ class Pipeline:
         result = Playlist(name, self.folder)
         if not result.export_file.exists():
             raise FileError(f"{name} was not exported yet: there is no {result.export_file}")
-        result.songs = load_tracks(str(result.export_file))
+        result.songs = load_songs(str(result.export_file))
         return result
 
     def earlier_files(self, searched=True):
@@ -202,8 +202,8 @@ class Pipeline:
         """
         path = Path(path).expanduser().resolve()
         version = file_version(path)
-        songs = load_tracks(str(path))
-        if not (isinstance(songs, list) and songs and all(isinstance(song, dict) and song.keys() & {"spotify", "name"} for song in songs)):
+        songs = load_songs(str(path))
+        if not songs:
             raise FileError(f"No songs in {path}")
         result = Playlist(path.stem.removesuffix("-enriched"), self.folder, songs)
         if result.name in ("", ".", ".."):
@@ -220,12 +220,14 @@ class Pipeline:
         return self._read_enriched(Playlist(name, self.folder))
 
     def _read_enriched(self, result):
-        """Returns None if there is no usable earlier run"""
+        """Returns None if there is no usable earlier run. Raises DamagedFile if only some of its songs are unusable"""
         if not result.enriched_file.exists():
             return None
         try:
             result.version = file_version(result.enriched_file)
-            result.songs = load_tracks(str(result.enriched_file))
+            result.songs = load_songs(str(result.enriched_file))
+        except DamagedFile as e:
+            raise DamagedFile(f"{e}, or start again with --fresh") from e
         except FileError as e:
             logger.warning(str(e))
         return result if result.is_searched else None
@@ -244,6 +246,15 @@ class Pipeline:
                 yield
             finally:
                 playlist.version = file_version(playlist.enriched_file)
+
+    def _earlier_songs(self, playlist):
+        """What the enriched file has now"""
+        try:
+            earlier = self._read_enriched(replace(playlist, songs=[]))
+        except DamagedFile as e:
+            logger.warning(str(e))
+            return []
+        return earlier.songs if earlier else []
 
     def _match(self, tracks):
         if self.threads:

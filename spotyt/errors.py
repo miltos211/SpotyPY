@@ -9,6 +9,9 @@ class LoginError(SpotytError):
 class FileError(SpotytError):
     """A file can't be read or written"""
 
+class DamagedFile(FileError):
+    """A file has songs that can't be used. It is left alone, so that they can be corrected"""
+
 class ToolMissing(SpotytError):
     """A program needed for downloads isn't installed"""
 

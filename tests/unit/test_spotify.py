@@ -173,17 +173,12 @@ def test_liked_songs_path():
     assert re.fullmatch(r"base/liked_songs_(\d\d-\d\d-\d\d)/liked_songs_\1\.json", path) and path.startswith(folder)
 
 
-def test_login_is_saved_in_the_project():
-    """So that it also works from other folders"""
-    config = load("config")
-    assert config.SPOTIFY_LOGIN == config.PROJECT / ".cache"
-
-
 class TestAuth:
     @pytest.fixture
     def login(self, monkeypatch, tmp_path):
         """A saved login that is too old. login.reply: Spotify's answer when it is renewed"""
-        state = SimpleNamespace(reply={"access_token": "new", "expires_in": 3600}, code=200, requests=[], cache=tmp_path / ".cache")
+        state = SimpleNamespace(reply={"access_token": "new", "expires_in": 3600}, code=200, requests=[], cache=auth.SPOTIFY_LOGIN)
+        state.cache.parent.mkdir()
         state.cache.write_text(json.dumps({"access_token": "old", "refresh_token": "r", "expires_at": 1, "scope": auth.SCOPE}))
 
         def post(session, url, data, **kwargs):
@@ -224,3 +219,24 @@ class TestAuth:
         monkeypatch.delenv("SPOTIPY_CLIENT_ID")
         with pytest.raises(LoginError, match="client_id"):
             auth.connect_spotify()
+
+    def test_login_of_an_earlier_version_is_taken_over(self, login):
+        auth.OLD_SPOTIFY_LOGIN.parent.mkdir()
+        login.cache.rename(auth.OLD_SPOTIFY_LOGIN)
+        auth.connect_spotify()
+        assert (login.requests, login.saved()) == (["refresh_token"], "new")
+        assert auth.OLD_SPOTIFY_LOGIN.exists()
+
+    @pytest.mark.parametrize("address", ["https://example.com/callback", "http://127.0.0.1/callback"])
+    def test_never_asks_in_the_terminal(self, login, monkeypatch, address):
+        monkeypatch.undo()
+        monkeypatch.setenv("SPOTIPY_REDIRECT_URI", address)
+        monkeypatch.setattr("webbrowser.open", lambda *a, **k: True)
+        monkeypatch.setattr("builtins.input", lambda *a: pytest.fail("asked for input"))
+        browser = auth.BrowserLogin(client_id="a", client_secret="b", scope=auth.SCOPE)
+        with pytest.raises(LoginError, match="SPOTIPY_REDIRECT_URI"):
+            browser.get_auth_response()
+
+    def test_login_error_during_a_request_stays_one(self):
+        with pytest.raises(LoginError):
+            playlists.get_playlists(FakeSpotify(failure=LoginError("no login")))

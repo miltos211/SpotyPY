@@ -38,6 +38,8 @@ MODULES = {
     "cli": "spotyt.cli.common",
     "menu": "spotyt.cli.menu",
     "command": "spotyt.cli.main",
+    "logins": "spotyt.logins",
+    "songs": "spotyt.songs",
     "locks": "spotyt.locks",
     "names": "spotyt.names",
     "log": "spotyt.log",

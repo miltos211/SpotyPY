@@ -3,7 +3,7 @@ from functools import partial
 
 import spotipy
 
-from spotyt.errors import SpotifyError
+from spotyt.errors import SpotifyError, SpotytError
 from spotyt.log import get_logger
 
 logger = get_logger("spotify_api")
@@ -34,7 +34,7 @@ def _read_page(request, convert, hints):
     try:
         page = request()
         return [convert(item) for item in get_field(page, "items") or []], bool(page.get("next"))
-    except SpotifyError:
+    except SpotytError:  # also if the login fails, which happens at the first request
         raise
     except spotipy.SpotifyException as e:
         _log_api_error(e, hints)

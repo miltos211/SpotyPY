@@ -24,7 +24,7 @@ def test_all_fields(song):
     assert tagger.tag_from_enriched(data, str(song)) == {"status": 200}
     assert tags_of(song) == {
         "explicit": "0", "title": "Song 7", "artist": "Main", "albumartist": "Main, Guest", "album": "Album 7",
-        "date": "2001", "tracknumber": "7", "discnumber": "2", "genre": "rock", "length": "200",
+        "date": "2001", "tracknumber": "7", "discnumber": "2", "genre": "rock", "length": "200000",
         "isrc": data["spotify"]["isrc"], "website": data["spotify"]["spotify_url"],
     }
 
