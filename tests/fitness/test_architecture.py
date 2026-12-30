@@ -17,7 +17,7 @@ ALLOWED = {"core": set(), "spotify": {"core"}, "audio": {"core"}, "youtube": {"c
 # Outside libraries and the only places that may use them
 OWNERS = {
     "spotipy": {"spotify"},
-    "googleapiclient": {"youtube", "cli"},
+    "googleapiclient": {"youtube"},
     "google_auth_oauthlib": {"youtube"},
     "ytmusicapi": {"youtube"},
     "mutagen": {"audio"},

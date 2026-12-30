@@ -6,7 +6,7 @@ from pathlib import Path
 
 # Import from namespaced spotify modules
 from spotyt.spotify.auth import get_authenticated_client
-from spotyt.spotify.playlists import get_user_playlists
+from spotyt.spotify.playlists import get_user_playlists, find_playlist
 from spotyt.spotify.tracks import get_tracks_from_playlist, get_liked_songs, generate_liked_songs_path
 from spotyt.spotify.utils import extract_playlist_id
 
@@ -27,27 +27,6 @@ def print_menu():
     print("2. Export a playlist")
     print("3. Export liked songs")
     print("0. Exit")
-
-def find_playlist(input_str, playlists):
-    input_str = input_str.strip()
-
-    # Check if it's an index
-    if input_str.isdigit():
-        idx = int(input_str)
-        if 1 <= idx <= len(playlists):
-            return playlists[idx - 1]["id"]
-
-    # Try to extract ID from URL or raw ID
-    id_from_url = extract_playlist_id(input_str)
-    if id_from_url:
-        return id_from_url
-
-    # Try fuzzy name match
-    for p in playlists:
-        if input_str.lower() in p["name"].lower():
-            return p["id"]
-
-    return None
 
 def parse_arguments():
     """Parse command line arguments"""

@@ -8,6 +8,7 @@ from tests.support.modules import load
 from tests.unit.test_spotify import ID, FakeSpotify, playlist
 
 exporter = load("exporter")
+playlists = load("spotify_playlists")
 pytestmark = pytest.mark.usefixtures("logs")
 
 LISTS = [{"name": "Rock Classics", "id": "a" * 22}, {"name": "Jazz", "id": "b" * 22}]
@@ -33,16 +34,16 @@ def run(monkeypatch, *argv):
     ("1", "a" * 22), ("2", "b" * 22), ("3", None), ("0", None), ("jazz", "b" * 22), (" ROCK ", "a" * 22),
     ("nothing", None), ("c" * 22, "c" * 22)])
 def test_find_playlist(text, expected):
-    assert exporter.find_playlist(text, LISTS) == expected
+    assert playlists.find_playlist(text, LISTS) == expected
 
 
 def test_find_playlist_by_url():
-    assert exporter.find_playlist(f"https://open.spotify.com/playlist/{ID}", LISTS) == ID
+    assert playlists.find_playlist(f"https://open.spotify.com/playlist/{ID}", LISTS) == ID
 
 
 def test_find_playlist_with_a_long_word():
     lists = [{"name": "supercalifragilisticexpialidocious", "id": "x"}]
-    assert exporter.find_playlist("supercalifragilisticexpialidocious", lists) == "x"
+    assert playlists.find_playlist("supercalifragilisticexpialidocious", lists) == "x"
 
 
 @pytest.mark.parametrize("selector", [["-p", "rock"], ["-p", "1"], ["--playlist-id", ID],

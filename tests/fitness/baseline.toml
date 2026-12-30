@@ -3,9 +3,8 @@
 [file_lines]
 "dashboard.py" = 411
 "spotyt/audio/tagger.py" = 411
-"spotyt/cli/export.py" = 323
+"spotyt/cli/export.py" = 302
 "spotyt/cli/paths.py" = 311
-"spotyt/cli/push.py" = 334
 
 [function_lines]
 "dashboard.py::create_playlist_page" = 113
@@ -36,8 +35,6 @@
 "spotyt/cli/export.py::main" = 12
 "spotyt/cli/export.py::run_cli_mode" = 18
 "spotyt/cli/export.py::run_interactive_mode" = 16
-"spotyt/cli/push.py::add_video_to_playlist" = 13
-"spotyt/cli/push.py::create_playlist" = 13
 "spotyt/cli/push.py::run_cli_mode" = 13
 "spotyt/cli/search.py::run_interactive_mode" = 11
 "spotyt/download/ytdlp.py::run_yt_dlp" = 20
@@ -46,6 +43,8 @@
 "spotyt/spotify/tracks.py::get_liked_songs" = 20
 "spotyt/spotify/tracks.py::get_tracks_from_playlist" = 16
 "spotyt/youtube/auth.py::get_youtube_client" = 15
+"spotyt/youtube/playlists.py::add_video_to_playlist" = 13
+"spotyt/youtube/playlists.py::create_playlist" = 13
 "tools/json_sync.py::sync_json_with_mp3s" = 12
 
 [library_prints]

@@ -4,6 +4,7 @@ import spotipy
 
 # Import proper logging system
 from spotyt.log import get_logger
+from spotyt.spotify.utils import extract_playlist_id
 
 # Initialize logger for this module
 logger = get_logger("spotify_playlists")
@@ -87,3 +88,24 @@ def get_user_playlists(sp, export_path=None):
             "status": 400,
             "error": str(e)
         }
+
+def find_playlist(input_str, playlists):
+    input_str = input_str.strip()
+
+    # Check if it's an index
+    if input_str.isdigit():
+        idx = int(input_str)
+        if 1 <= idx <= len(playlists):
+            return playlists[idx - 1]["id"]
+
+    # Try to extract ID from URL or raw ID
+    id_from_url = extract_playlist_id(input_str)
+    if id_from_url:
+        return id_from_url
+
+    # Try fuzzy name match
+    for p in playlists:
+        if input_str.lower() in p["name"].lower():
+            return p["id"]
+
+    return None

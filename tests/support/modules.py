@@ -22,6 +22,7 @@ MODULES = {
     "spotify_tracks": "spotyt.spotify.tracks",
     "spotify_utils": "spotyt.spotify.utils",
     "youtube_auth": "spotyt.youtube.auth",
+    "youtube_playlists": "spotyt.youtube.playlists",
     "store": "spotyt.store",
     "botguard": "spotyt.download.botguard",
     "worker": "spotyt.download.worker",
