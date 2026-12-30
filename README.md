@@ -136,7 +136,7 @@ python yt_FetchMK1.py --input file.json --output dir/ --quiet    # WARNING+ only
 ./start.sh "Playlist" --debug  # DEBUG level for all steps
 ```
 
-Debug logs are always saved to `logs/` directory regardless of console output level.
+Each script writes its messages, including those of the library, to its own file in `logs/`. Debug messages are only saved with `--debug`.
 
 ### Threading Configuration
 ```bash
@@ -226,10 +226,12 @@ Key packages: `spotipy`, `ytmusicapi`, `yt-dlp`, `mutagen`, `requests`, `google-
 4. **yt_PushMK1.py** - Create YouTube playlists (optional)
 
 ### Library Structure
-- `.lib/spotify/` - Spotify Web API integration
+- `spotyt/spotify/` - Spotify Web API integration
+- `spotyt/audio/` - Song filenames and checks of MP3s on disk
+- `spotyt/log.py` - Logging
 - `.lib/youtube/` - YouTube Music API and search logic
 - `.lib/metadata/` - Audio tagging, artwork, and download utilities
-- `.lib/utils/` - Logging, CLI parsing, and path validation
+- `.lib/utils/` - CLI parsing and path validation
 
 ### Enhanced JSON Structure
 The enriched JSON files now include persistent download state tracking for intelligent retry and resume functionality:

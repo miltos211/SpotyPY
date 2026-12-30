@@ -1,4 +1,4 @@
-# .lib/features_return.py
+# spotyt/spotify/features_return.py
 
 def get_available_features(sp):
     capabilities = {}

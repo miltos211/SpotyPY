@@ -8,10 +8,10 @@ from pathlib import Path
 sys.path.append(os.path.join(os.path.dirname(__file__), '.lib'))
 
 # Import from namespaced spotify modules
-from spotify.auth import get_authenticated_client
-from spotify.playlists import get_user_playlists
-from spotify.playlist_tracks import get_tracks_from_playlist, get_liked_songs, generate_liked_songs_path
-from spotify.utils import extract_playlist_id
+from spotyt.spotify.auth import get_authenticated_client
+from spotyt.spotify.playlists import get_user_playlists
+from spotyt.spotify.tracks import get_tracks_from_playlist, get_liked_songs, generate_liked_songs_path
+from spotyt.spotify.utils import extract_playlist_id
 
 # Import logging utilities will be imported in main() for configurable levels
 
@@ -295,7 +295,7 @@ def main():
     args = parse_arguments()
     
     # Initialize logger with configurable debug level
-    from utils.logging import setup_logging, LoggerAdapter
+    from spotyt.log import setup_logging, LoggerAdapter
     log_level = "DEBUG" if args.debug else "INFO"
     setup_logging("spoty_exporter", level=log_level, quiet=args.quiet)
     logger = LoggerAdapter("spoty_exporter")

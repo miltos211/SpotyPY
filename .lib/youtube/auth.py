@@ -7,7 +7,7 @@ from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 
 # Import proper logging system
-from utils.logging import get_logger
+from spotyt.log import get_logger
 
 # Initialize logger for this module
 logger = get_logger("youtube_auth")

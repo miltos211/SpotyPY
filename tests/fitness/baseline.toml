@@ -15,9 +15,6 @@
 ".lib/metadata/download.py::run_yt_dlp_with_context" = 157
 ".lib/metadata/tagger.py::tag_from_enriched" = 104
 ".lib/metadata/tagger.py::tag_mp3" = 220
-".lib/spotify/playlist_tracks.py::get_liked_songs" = 94
-".lib/spotify/playlist_tracks.py::get_tracks_from_playlist" = 83
-".lib/spotify/playlists.py::get_user_playlists" = 79
 ".lib/youtube/auth.py::get_youtube_client" = 81
 "dashboard.py::create_playlist_page" = 113
 "dashboard.py::download_audio_page" = 72
@@ -25,6 +22,9 @@
 "dashboard.py::search_youtube_page" = 81
 "spoty_exporter_MK1.py::run_cli_mode" = 104
 "spoty_exporter_MK1.py::run_interactive_mode" = 95
+"spotyt/spotify/playlists.py::get_user_playlists" = 79
+"spotyt/spotify/tracks.py::get_liked_songs" = 94
+"spotyt/spotify/tracks.py::get_tracks_from_playlist" = 83
 "yt_FetchMK1.py::_download_song" = 159
 "yt_FetchMK1.py::process_metadata_worker" = 86
 "yt_FetchMK1.py::process_songs_threaded" = 151
@@ -41,10 +41,6 @@
 ".lib/metadata/download.py::search_youtube_for_lyrics" = 15
 ".lib/metadata/tagger.py::tag_from_enriched" = 26
 ".lib/metadata/tagger.py::tag_mp3" = 51
-".lib/spotify/playlist_tracks.py::get_liked_songs" = 20
-".lib/spotify/playlist_tracks.py::get_tracks_from_playlist" = 16
-".lib/spotify/playlists.py::get_user_playlists" = 12
-".lib/utils/songfiles.py::check_song_file" = 13
 ".lib/youtube/auth.py::get_youtube_client" = 15
 "dashboard.py::create_playlist_page" = 22
 "dashboard.py::download_audio_page" = 12
@@ -52,6 +48,10 @@
 "spoty_exporter_MK1.py::main" = 12
 "spoty_exporter_MK1.py::run_cli_mode" = 18
 "spoty_exporter_MK1.py::run_interactive_mode" = 16
+"spotyt/audio/files.py::check_song_file" = 13
+"spotyt/spotify/playlists.py::get_user_playlists" = 12
+"spotyt/spotify/tracks.py::get_liked_songs" = 20
+"spotyt/spotify/tracks.py::get_tracks_from_playlist" = 16
 "yt_FetchMK1.py::_download_song" = 14
 "yt_FetchMK1.py::main" = 11
 "yt_FetchMK1.py::process_songs_threaded" = 25
@@ -65,7 +65,7 @@
 
 [library_prints]
 ".lib/utils/cli.py" = 3
-".lib/utils/logging.py" = 1
+"spotyt/log.py" = 1
 
 [script_prints]
 ".debug/json_cleaner.py" = 3
@@ -87,7 +87,7 @@
 
 [path_hacks]
 ".debug/json_sync.py" = 1
-".debug/json_sync_batch.py" = 2
+".debug/json_sync_batch.py" = 1
 "spoty_exporter_MK1.py" = 1
 "yt_FetchMK1.py" = 1
 "yt_PushMK1.py" = 1
@@ -102,9 +102,9 @@
 "run_interactive_mode" = 4
 
 [unused_modules]
-".lib/spotify/features_return.py" = 1
 ".lib/youtube/enrich.py" = 1
 ".lib/youtube/search.py" = 1
+"spotyt/spotify/features_return.py" = 1
 
 [hidden_files]
 ".debug/json_cleaner.py" = 1

@@ -3,7 +3,7 @@ import os
 import spotipy
 
 # Import proper logging system
-from utils.logging import get_logger
+from spotyt.log import get_logger
 
 # Initialize logger for this module
 logger = get_logger("spotify_playlists")

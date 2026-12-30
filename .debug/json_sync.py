@@ -26,8 +26,8 @@ import shutil
 from typing import Dict, List, Tuple, Optional
 
 # Use the downloader's own filename and file checks
-sys.path.append(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), '.lib'))
-from utils.songfiles import assign_filenames, check_song_file, COMPLETE, UNTAGGED
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from spotyt.audio.files import assign_filenames, check_song_file, COMPLETE, UNTAGGED
 
 def sync_json_with_mp3s(json_path: str, songs_dir: str, dry_run: bool = False) -> Dict[str, int]:
     """

@@ -7,7 +7,6 @@ import os
 import socket
 import stat
 import sys
-import tempfile
 from pathlib import Path
 
 import pytest
@@ -24,16 +23,9 @@ DUMMY_ENV = {
 }
 os.environ.update(DUMMY_ENV)
 
-# Importing the library creates logs/ in the current folder, so import from a temporary one
-_import_dir = tempfile.TemporaryDirectory(prefix="spotyt-import-", ignore_cleanup_errors=True)
-_previous_dir = os.getcwd()
-os.chdir(_import_dir.name)
-try:
-    modules.add_import_paths()
-    for _role in modules.MODULES:
-        modules.load(_role)
-finally:
-    os.chdir(_previous_dir)
+modules.add_import_paths()
+for _role in modules.MODULES:
+    modules.load(_role)
 
 
 def pytest_collection_modifyitems(items):
@@ -54,6 +46,8 @@ def sandbox(tmp_path, monkeypatch):
     monkeypatch.setattr(socket, "create_connection", blocked)
     monkeypatch.setattr(socket, "getaddrinfo", blocked)
     monkeypatch.chdir(tmp_path)
+    yield
+    modules.load("log").reset_logging()
 
 
 class LogRecorder(logging.Handler):
@@ -72,7 +66,7 @@ class LogRecorder(logging.Handler):
 def logs(monkeypatch):
     """Gives the four scripts a real LoggerAdapter, like main() does, and records messages"""
     recorder = LogRecorder()
-    backend = logging.getLogger("tests.scripts")
+    backend = modules.load("log").get_logger("tests.scripts")
     backend.handlers[:] = [recorder]
     backend.propagate = False
     backend.setLevel(logging.DEBUG)

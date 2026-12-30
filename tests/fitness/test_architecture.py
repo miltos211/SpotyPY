@@ -12,7 +12,7 @@ from tests.support.data import entry
 from tests.support.modules import IMPORT_PATHS, MODULES, ROOT, load
 
 # Which library folders each one may use
-ALLOWED = {"utils": set(), "spotify": {"utils"}, "youtube": {"utils"}, "metadata": {"utils"}}
+ALLOWED = {"core": set(), "utils": set(), "spotify": {"core"}, "audio": {"core"}, "youtube": {"core"}, "metadata": {"core"}}
 
 # Outside libraries and the only places that may use them
 OWNERS = {
@@ -20,7 +20,7 @@ OWNERS = {
     "googleapiclient": {"youtube", "entry"},
     "google_auth_oauthlib": {"youtube"},
     "ytmusicapi": {"entry"},
-    "mutagen": {"metadata", "utils"},
+    "mutagen": {"metadata", "audio"},
     "requests": {"metadata"},
     "streamlit": {"entry"},
 }
@@ -33,13 +33,13 @@ OPTIONAL = {"streamlit"}  # dashboard only, documented in the README
 
 def test_finds_the_code():
     """Guards the other checks: they would all pass on an empty list"""
-    assert len(modules()) >= 20 and {"utils", "spotify", "youtube", "metadata"} == {m.layer for m in library()}
+    assert len(modules()) >= 20 and ALLOWED.keys() == {m.layer for m in library()}
     assert {import_name(m) for m in modules()} >= set(MODULES.values())
 
 
 @pytest.mark.parametrize("module", library(), ids=lambda m: m.name)
 def test_layers(module):
-    """The library never depends on scripts, and its parts don't depend on each other, only on utils"""
+    """The library never depends on scripts, and its parts don't depend on each other, only on core"""
     layers = {import_name(m): m.layer for m in modules()}
     used = {layers[name] for name in import_graph()[import_name(module)]} - {module.layer}
     assert used <= ALLOWED[module.layer]
@@ -106,10 +106,10 @@ def test_line_limit_of_new_test_code():
         assert len(path.read_text(encoding="utf-8").splitlines()) <= 400, path
 
 
-@pytest.mark.known_bug("importing the library creates a logs folder with files in the current directory")
 def test_import_has_no_side_effects(tmp_path):
-    code = f"import sys; sys.path[:0] = {[str(p) for p in IMPORT_PATHS]!r}; import {MODULES['ytdlp']}"
-    subprocess.run([sys.executable, "-c", code], cwd=tmp_path, check=True)
+    code = f"import sys; sys.path[:0] = {[str(p) for p in IMPORT_PATHS]!r}; import {', '.join(MODULES.values())}"
+    result = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, check=True, capture_output=True, text=True)
+    assert result.stdout + result.stderr == ""
     assert list(tmp_path.iterdir()) == []
 
 

@@ -15,9 +15,6 @@ Examples:
 import sys
 import os
 
-# Add .lib to path for imports
-sys.path.append(os.path.join(os.path.dirname(os.path.dirname(__file__)), '.lib'))
-
 # Import the sync logic from the interactive version
 sys.path.append(os.path.dirname(__file__))
 from json_sync import sync_json_with_mp3s, print_report

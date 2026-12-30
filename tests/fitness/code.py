@@ -18,9 +18,11 @@ class Module:
 
     @property
     def layer(self):
-        """entry (scripts users run), tools, or the library folder: spotify, youtube, metadata, utils"""
+        """entry (scripts users run), tools, core (files directly in spotyt/), or the library folder, e.g. spotify"""
         parts = self.path.relative_to(ROOT).parts
-        return "entry" if len(parts) == 1 else "tools" if parts[0] == ".debug" else parts[1]
+        if len(parts) == 1:
+            return "entry"
+        return "tools" if parts[0] == ".debug" else "core" if len(parts) == 2 else parts[1]
 
     @functools.cached_property
     def text(self):
@@ -34,6 +36,12 @@ class Module:
         """How often these are called, e.g. "print" or "sys.exit" """
         return sum(isinstance(n, ast.Call) and ast.unparse(n.func) in names for n in ast.walk(self.tree))
 
+    def package(self, level):
+        """What the dots in a relative import stand for"""
+        parts = import_name(self).split(".")
+        up = level - (self.path.name == "__init__.py")
+        return ".".join(parts[:len(parts) - up]) if level else ""
+
     def imports(self):
         """Full names of everything imported, also inside functions"""
         found = set()
@@ -41,8 +49,8 @@ class Module:
             if isinstance(node, ast.Import):
                 found |= {alias.name for alias in node.names}
             elif isinstance(node, ast.ImportFrom):
-                package = f"{self.path.parent.name}." if node.level else ""
-                found.add(package + (node.module or ""))
+                source = ".".join(filter(None, [self.package(node.level), node.module]))
+                found |= {source} | {f"{source}.{alias.name}" for alias in node.names}
         return found
 
     def functions(self):
@@ -67,7 +75,7 @@ def library():
 
 
 def import_name(module):
-    """The name others import it by, e.g. utils.logging"""
+    """The name others import it by, e.g. spotyt.log"""
     parts = list(module.path.relative_to(ROOT).with_suffix("").parts)
     if parts[0] in (".lib", ".debug"):
         parts = parts[1:]

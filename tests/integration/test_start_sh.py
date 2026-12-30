@@ -122,10 +122,12 @@ def test_youtube_playlist_is_opt_in(shell):
     assert (shell.option("push", "-t"), shell.option("push", "-p")) == ("Mix", "private")
 
 
-@pytest.mark.parametrize("flag, passed", [([], "--quiet"), (["--debug"], "--debug")])
-def test_log_flag(shell, flag, passed):
+@pytest.mark.parametrize("flag", [[], ["--debug"]])
+def test_log_flag(shell, flag):
+    """Normal progress by default, so never --quiet"""
     shell.run(*flag, "Mix")
-    assert all(passed in call for call in shell.calls)
+    assert len(shell.calls) == 3
+    assert all([a for a in call if a in ("--debug", "--quiet")] == flag for call in shell.calls)
 
 
 @pytest.mark.parametrize("step", ALL)

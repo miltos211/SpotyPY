@@ -1,117 +1,93 @@
 """
-Centralized logging configuration for spotifyToYT project.
-Provides consistent logging across all scripts with thread-safe operations.
+Logging for the library and for the scripts that use it.
+
+Library files only ask for a logger with get_logger(). The running script calls
+setup_logging(), which sets the level, the console and the log file for all of them.
+Until then nothing is printed and no file is created.
 """
 import logging
-import threading
-import time
 import sys
-import os
+import threading
 from pathlib import Path
 
 # Thread-safe print lock for legacy compatibility
 print_lock = threading.Lock()
 
-# Global state for current logging configuration
-CURRENT_LOG_LEVEL = "INFO"
-CURRENT_QUIET = False
+# Every logger of the project is a child of this one and follows its settings
+ROOT_NAME = "spotyt"
+logging.getLogger(ROOT_NAME).addHandler(logging.NullHandler())
 
 class ThreadSafeFormatter(logging.Formatter):
-    """Thread-safe formatter that includes thread ID"""
-    
+    """Adds the thread ID, and the logger's name without the shared "spotyt." in front"""
+
     def format(self, record):
-        # Add thread ID to the record
         if threading.current_thread() != threading.main_thread():
             thread_id = threading.get_ident() % 1000  # Short thread ID
             record.thread_id = f"T{thread_id}"
         else:
             record.thread_id = "MAIN"
-        
+        record.part = record.name.removeprefix(f"{ROOT_NAME}.")
+
         return super().format(record)
+
+def reset_logging():
+    """Back to the state before setup_logging(): no console, no file"""
+    root = logging.getLogger(ROOT_NAME)
+    for handler in root.handlers[:]:
+        root.removeHandler(handler)
+        handler.close()
+    root.addHandler(logging.NullHandler())
+    root.setLevel(logging.NOTSET)
+    root.propagate = True
 
 def setup_logging(script_name: str, level: str = "INFO", quiet: bool = False):
     """
-    Setup centralized logging for a script.
-    
+    Setup logging for a script and for all library code it uses.
+
     Args:
-        script_name: Name of the script (e.g., "spoty_exporter")
+        script_name: Name of the script (e.g., "spoty_exporter"). Messages go to logs/<script_name>.log
         level: Logging level ("DEBUG", "INFO", "WARNING", "ERROR")
         quiet: If True, only log WARNING and above to console
-    
+
     Returns:
-        logger: Configured logger instance
+        logger: The script's own logger
     """
-    global CURRENT_LOG_LEVEL, CURRENT_QUIET
-    
-    # Store current configuration for library functions
-    CURRENT_LOG_LEVEL = level
-    CURRENT_QUIET = quiet
-    
-    # Create logs directory if it doesn't exist
+    reset_logging()  # Avoids duplicate messages when called again
+
+    log_level = getattr(logging, level.upper())
+    root = logging.getLogger(ROOT_NAME)
+    root.setLevel(log_level)
+    root.propagate = False
+
+    console_handler = logging.StreamHandler(sys.stdout)
+    console_handler.setLevel(logging.WARNING if quiet else log_level)
+    console_handler.setFormatter(ThreadSafeFormatter(fmt='[%(levelname)s] %(message)s'))
+    root.addHandler(console_handler)
+
     log_dir = Path("logs")
     log_dir.mkdir(exist_ok=True)
-    
-    # Create logger
-    logger = logging.getLogger(script_name)
-    logger.setLevel(getattr(logging, level.upper()))
-    
-    # Clear existing handlers to avoid duplicates
-    logger.handlers.clear()
-    
-    # Create formatters
-    detailed_formatter = ThreadSafeFormatter(
-        fmt='[%(asctime)s] [%(levelname)s] [%(thread_id)s] %(name)s: %(message)s',
+    file_handler = logging.FileHandler(log_dir / f"{script_name}.log", encoding='utf-8')
+    file_handler.setFormatter(ThreadSafeFormatter(
+        fmt='[%(asctime)s] [%(levelname)s] [%(thread_id)s] %(part)s: %(message)s',
         datefmt='%H:%M:%S'
-    )
-    
-    simple_formatter = ThreadSafeFormatter(
-        fmt='[%(levelname)s] %(message)s'
-    )
-    
-    # Console handler
-    console_handler = logging.StreamHandler(sys.stdout)
-    if quiet:
-        console_handler.setLevel(logging.WARNING)
-    else:
-        # Respect the main script's log level for console output
-        console_handler.setLevel(getattr(logging, level.upper()))
-    console_handler.setFormatter(simple_formatter)
-    logger.addHandler(console_handler)
-    
-    # File handler for detailed logs
-    log_file = log_dir / f"{script_name}.log"
-    file_handler = logging.FileHandler(log_file, encoding='utf-8')
-    file_handler.setLevel(logging.DEBUG)
-    file_handler.setFormatter(detailed_formatter)
-    logger.addHandler(file_handler)
-    
-    # Add a filter to prevent duplicate logs from propagating
-    logger.propagate = False
-    
-    return logger
+    ))
+    root.addHandler(file_handler)
+
+    return get_logger(script_name)
 
 def get_logger(name: str = None) -> logging.Logger:
     """
-    Get an existing logger that inherits the current log level from main script.
-    
+    Get a logger that follows the settings of the running script.
+
     Args:
-        name: Logger name. If None, uses the calling module name
-    
-    Returns:
-        logger: Logger instance with same level as main script
+        name: Shown in the log file. If None, uses the calling module name
     """
     if name is None:
         # Try to determine caller's module name
         frame = sys._getframe(1)
         name = Path(frame.f_globals.get('__file__', 'unknown')).stem
-    
-    logger = logging.getLogger(name)
-    
-    # If logger has no handlers, set up logging using current global configuration
-    if not logger.handlers:
-        logger = setup_logging(name, level=CURRENT_LOG_LEVEL, quiet=CURRENT_QUIET)
-    
-    return logger
+
+    return logging.getLogger(f"{ROOT_NAME}.{name}")
 
 def thread_safe_print(message: str):
     """

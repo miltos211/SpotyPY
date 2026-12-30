@@ -88,8 +88,6 @@ clean_filename() {
 get_log_flags() {
     if [[ "$DEBUG_MODE" == true ]]; then
         echo "--debug"
-    else
-        echo "--quiet"
     fi
 }
 
@@ -347,12 +345,7 @@ main() {
         echo "  $0 \"https://open.spotify.com/playlist/...\" --debug  # URL with debug"
         echo ""
         echo "Or run without arguments to list playlists first:"
-        # The list is logged at info level, so --quiet would hide it
-        if [[ "$DEBUG_MODE" == true ]]; then
-            python spoty_exporter_MK1.py -l --debug
-        else
-            python spoty_exporter_MK1.py -l
-        fi
+        python spoty_exporter_MK1.py -l $(get_log_flags)
         echo ""
         read -p "Enter playlist name, URL, or index: " playlist_input
     else

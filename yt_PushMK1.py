@@ -299,7 +299,7 @@ def main():
     args = parse_arguments()
     
     # Initialize logger with configurable debug level
-    from utils.logging import setup_logging, LoggerAdapter
+    from spotyt.log import setup_logging, LoggerAdapter
     log_level = "DEBUG" if args.debug else "INFO"
     setup_logging("yt_push", level=log_level, quiet=args.quiet)
     logger = LoggerAdapter("yt_push")

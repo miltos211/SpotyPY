@@ -3,7 +3,7 @@ import re
 from mutagen.easyid3 import EasyID3
 from mutagen.id3 import ID3
 from mutagen.mp3 import MP3
-from utils.logging import get_logger
+from spotyt.log import get_logger
 
 # Initialize logger for tagger module
 logger = get_logger('tagger')

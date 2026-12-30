@@ -1,4 +1,4 @@
-# .lib/spotify/utils.py
+# spotyt/spotify/utils.py
 
 import re
 

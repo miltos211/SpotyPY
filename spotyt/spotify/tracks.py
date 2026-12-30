@@ -3,10 +3,10 @@ import os
 import spotipy
 from datetime import datetime
 
-from spotify.utils import extract_playlist_id
+from spotyt.spotify.utils import extract_playlist_id
 
 # Import proper logging system
-from utils.logging import get_logger
+from spotyt.log import get_logger
 
 # Initialize logger for this module
 logger = get_logger("spotify_tracks")

@@ -39,7 +39,7 @@ last_request_time = 0
 # Initialize logger
 logger = None
 
-# Remove duplicate thread_safe_print - use the one from utils.logging
+# Remove duplicate thread_safe_print - use the one from spotyt.log
 
 def rate_limited_request(func, *args, **kwargs):
     """Execute a function with rate limiting and comprehensive logging"""
@@ -642,7 +642,7 @@ def main():
     args = parse_arguments()
     
     # Initialize logger with configurable debug level
-    from utils.logging import setup_logging, LoggerAdapter
+    from spotyt.log import setup_logging, LoggerAdapter
     log_level = "DEBUG" if args.debug else "INFO"
     setup_logging("yt_search", level=log_level, quiet=args.quiet)
     logger = LoggerAdapter("yt_search")

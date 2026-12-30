@@ -19,13 +19,13 @@ from metadata.tagger import tag_from_enriched
 from metadata.artwork import embed_art_from_enriched
 
 # Import logging utilities
-from utils.logging import create_logger
+from spotyt.log import create_logger
 
 # Import path utilities
 from utils.paths import PathValidator, validate_input_file, validate_directory
 
 # Filenames and checks for existing files
-from utils.songfiles import assign_filenames, check_song_file, COMPLETE, UNTAGGED
+from spotyt.audio.files import assign_filenames, check_song_file, COMPLETE, UNTAGGED
 
 # Import CLI utilities
 from utils.cli import add_common_arguments, validate_thread_count, create_standard_parser, COMMON_EPILOGS
@@ -884,7 +884,7 @@ def main():
     args = parse_arguments()
     
     # Initialize logger with configurable debug level
-    from utils.logging import setup_logging, LoggerAdapter
+    from spotyt.log import setup_logging, LoggerAdapter
     log_level = "DEBUG" if args.debug else "INFO"
     setup_logging("yt_fetch", level=log_level, quiet=args.quiet)
     logger = LoggerAdapter("yt_fetch")
