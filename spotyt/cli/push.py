@@ -1,7 +1,6 @@
 import sys
 import os
 import json
-import argparse
 from dotenv import load_dotenv
 
 from spotyt.youtube.auth import get_youtube_client

@@ -32,8 +32,7 @@ class FakeYouTube:
             if key in self.errors:
                 raise self.errors[key]
             return action()
-        headers = {"X-Quota-Cost": "50", "X-RateLimit-Remaining": "100"}
-        return SimpleNamespace(execute=execute, _http_response=SimpleNamespace(headers=headers))
+        return SimpleNamespace(execute=execute)
 
     def _create(self, part, body):
         self.created = body

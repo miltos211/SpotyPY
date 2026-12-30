@@ -1,5 +1,3 @@
-import json
-import os
 import spotipy
 
 # Import proper logging system
@@ -9,11 +7,10 @@ from spotyt.spotify.utils import extract_playlist_id
 # Initialize logger for this module
 logger = get_logger("spotify_playlists")
 
-def get_user_playlists(sp, export_path=None):
+def get_user_playlists(sp):
     """
     Retrieves all playlists for the current user.
     Automatically handles pagination (in batches of 50).
-    Optionally exports the results to a JSON file if export_path is provided.
     Returns a dictionary: { status: 200, count: X, playlists: [...] } or { status: 400, error: ... }
     """
     try:
@@ -60,22 +57,6 @@ def get_user_playlists(sp, export_path=None):
 
         logger.info(f"Successfully fetched {len(playlists)} playlists from Spotify")
         
-        # Optional export
-        if export_path:
-            logger.debug(f"Exporting playlists to: {export_path}")
-            try:
-                export_dir = os.path.dirname(export_path) or "."
-                os.makedirs(export_dir, exist_ok=True)
-                with open(export_path, 'w', encoding='utf-8') as f:
-                    json.dump(playlists, f, indent=2, ensure_ascii=False)
-                logger.info(f"Playlists exported successfully to {export_path}")
-            except Exception as e:
-                logger.error(f"Export failed: {type(e).__name__}: {e}")
-                return {
-                    "status": 400,
-                    "error": f"Failed to export: {str(e)}"
-                }
-
         return {
             "status": 200,
             "count": len(playlists),

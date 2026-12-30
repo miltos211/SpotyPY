@@ -1,8 +1,4 @@
 import sys
-import os
-import json
-import argparse
-from pathlib import Path
 
 # Import from namespaced spotify modules
 from spotyt.spotify.auth import get_authenticated_client
@@ -10,10 +6,8 @@ from spotyt.spotify.playlists import get_user_playlists, find_playlist
 from spotyt.spotify.tracks import get_tracks_from_playlist, get_liked_songs, generate_liked_songs_path
 from spotyt.spotify.utils import extract_playlist_id
 
-# Import logging utilities will be imported in main() for configurable levels
-
 # Import path utilities
-from spotyt.cli.paths import PathValidator, validate_output_file
+from spotyt.cli.paths import validate_output_file
 
 # Import CLI utilities
 from spotyt.cli.common import create_standard_parser, COMMON_EPILOGS

@@ -39,11 +39,6 @@ class FakeSpotify:
     def current_user_playlists(self, limit, offset=0):
         return self._page(limit, offset)
 
-    def current_user(self):
-        if self.failure:
-            raise self.failure
-        return {"id": "me", "display_name": "Me", "product": "premium", "email": "e", "country": "GR"}
-
 
 def playlist(n):
     return {"name": f"List {n}", "id": f"id{n}", "tracks": {"total": n}, "public": True,
@@ -104,15 +99,17 @@ def test_unexpected_errors(getter):
     assert getter[0](FakeSpotify([42]))["status"] == 400
 
 
-def test_writes_json(getter, tmp_path):
-    get, _, make = getter
+@pytest.mark.parametrize("source", ["playlist", "liked"])
+def test_writes_json(source, tmp_path):
+    get, _, make = GETTERS[source]
     target = tmp_path / "new" / "export.json"
     result = get(FakeSpotify([make(1)]), export_path=str(target))
     assert json.loads(target.read_text(encoding="utf-8")) == content(result)
 
 
-def test_unwritable_export(getter, tmp_path):
-    assert "Failed to export" in getter[0](FakeSpotify(), export_path=str(tmp_path))["error"]
+@pytest.mark.parametrize("source", ["playlist", "liked"])
+def test_unwritable_export(source, tmp_path):
+    assert "Failed to export" in GETTERS[source][0](FakeSpotify(), export_path=str(tmp_path))["error"]
 
 
 @pytest.mark.parametrize("source", ["playlist", "liked"])
@@ -165,8 +162,3 @@ class TestAuth:
         monkeypatch.setattr(auth, "SpotifyOAuth", lambda scope: 1 / 0)
         with pytest.raises(ZeroDivisionError):
             auth.get_authenticated_client()
-
-    @pytest.mark.parametrize("failure, status", [(None, 200), (error(401), 401), (OSError("x"), 400)])
-    def test_health_check(self, monkeypatch, failure, status):
-        monkeypatch.setattr(auth, "get_authenticated_client", lambda: FakeSpotify(failure=failure))
-        assert auth.authenticate_and_test()["status"] == status

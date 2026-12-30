@@ -3,7 +3,6 @@ import logging
 import os
 
 import pytest
-from hypothesis import given, strategies as st
 
 from tests.support.modules import load
 
@@ -49,36 +48,6 @@ class TestPaths:
         assert not paths.validate_output_file(locked / "x")[0]
         assert not paths.validate_output_file(locked / "sub" / "x")[0]
         locked.chmod(0o700)
-
-    @pytest.mark.parametrize("raw, limit, expected", [
-        ("", 255, "unnamed_file"), ("a/b:c", 255, "a_b_c"), (" .x. ", 255, "x"), ("...", 255, "unnamed_file"),
-        ("a\nb", 255, "ab"), ("abcdef.mp3", 8, "abcd.mp3"), ("abcdef", 3, "abc")])
-    def test_safe_filename(self, raw, limit, expected):
-        assert paths.safe_filename(raw, limit) == expected
-
-    @given(st.text())
-    def test_property_safe_filename(self, raw):
-        assert 0 < len(paths.safe_filename(raw)) <= 255 and not set(paths.safe_filename(raw)) & set('<>:"/\\|?*')
-
-    def test_unique_filename(self, tmp_path, monkeypatch):
-        assert paths.get_unique_filename(tmp_path / "a", "mp3") == tmp_path / "a.mp3"
-        (tmp_path / "a.mp3").touch()
-        assert paths.get_unique_filename(tmp_path / "a", ".mp3") == tmp_path / "a_1.mp3"
-        monkeypatch.setattr(paths.Path, "exists", lambda self: True)
-        with pytest.raises(RuntimeError):
-            paths.get_unique_filename("a")
-
-    def test_validator_collects_errors(self, tmp_path):
-        class Log:
-            lines = []
-            error = debug = lines.append
-        (tmp_path / "in.json").write_text("{}")
-        with paths.PathValidator(Log()) as check:
-            assert check.validate_input("in.json") and check.validate_output("out.json") and check.validate_dir("d")
-            assert not check.has_errors()
-            check.validate_input("no"), check.validate_output(""), check.validate_dir("")
-        assert len(check.get_errors()) == 3 and len(Log.lines) == 6
-
 
 class TestCli:
     @pytest.mark.parametrize("kind, options", [

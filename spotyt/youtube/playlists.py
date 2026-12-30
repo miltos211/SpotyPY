@@ -27,16 +27,6 @@ def create_playlist(youtube, title, privacy):
         playlist_id = response["id"]
         logger.info(f"YouTube API success: playlist created with ID={playlist_id}")
         
-        # Log quota usage if available in response headers
-        if hasattr(request, '_http_response') and hasattr(request._http_response, 'headers'):
-            headers = request._http_response.headers
-            quota_cost = headers.get('X-Quota-Cost')
-            quota_remaining = headers.get('X-RateLimit-Remaining')
-            if quota_cost:
-                logger.debug(f"YouTube API quota cost: {quota_cost} units")
-            if quota_remaining:
-                logger.info(f"YouTube API quota remaining: {quota_remaining} units")
-        
         return playlist_id
         
     except HttpError as e:
@@ -82,13 +72,6 @@ def add_video_to_playlist(youtube, playlist_id, video_id):
         # Log success with video details
         item_id = response.get("id", "unknown")
         logger.debug(f"YouTube API success: video {video_id} added to playlist (item_id={item_id})")
-        
-        # Log quota usage if available
-        if hasattr(request, '_http_response') and hasattr(request._http_response, 'headers'):
-            headers = request._http_response.headers
-            quota_cost = headers.get('X-Quota-Cost')
-            if quota_cost:
-                logger.debug(f"YouTube API quota cost: {quota_cost} units")
         
         return response
         
