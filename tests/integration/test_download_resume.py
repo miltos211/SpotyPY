@@ -190,7 +190,7 @@ modules.add_import_paths()
 from tests.support.data import JPEG
 art = modules.load("artwork")
 art.embed_art_from_enriched = None
-modules.load("worker").embed_art_from_enriched = lambda entry, path: art.embed_cover_art(path, JPEG)
+modules.load("worker").embed_art_from_enriched = lambda entry, path, covers: art.embed_cover_art(path, JPEG)
 from spotyt import Pipeline
 pipeline = Pipeline(threads=int(sys.argv[3]))
 pipeline.download(pipeline.open_file(sys.argv[1], songs_folder=sys.argv[2]))

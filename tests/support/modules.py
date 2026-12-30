@@ -34,6 +34,7 @@ MODULES = {
     "ytdlp": "spotyt.download.ytdlp",
     "tagger": "spotyt.audio.tagger",
     "artwork": "spotyt.audio.artwork",
+    "covers": "spotyt.audio.covers",
     "songfiles": "spotyt.audio.files",
     "cli": "spotyt.cli.common",
     "menu": "spotyt.cli.menu",

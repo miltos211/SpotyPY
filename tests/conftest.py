@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 from tests.support import modules
-from tests.support.data import JPEG
+from tests.support.data import JPEG, cover_url
 
 # Values that already exist win over .env, so real credentials never get in. The sandbox also hides the real .env.
 DUMMY_ENV = {
@@ -68,11 +68,11 @@ def answers(monkeypatch):
 
 class Response:
     def __init__(self, content=b"", payload=None, status=200):
-        self.content, self.payload, self.status = content, payload, status
+        self.content, self.payload, self.status_code = content, payload, status
 
     def raise_for_status(self):
-        if self.status >= 400:
-            raise RuntimeError(f"HTTP {self.status}")
+        if self.status_code >= 400:
+            raise RuntimeError(f"HTTP {self.status_code}")
 
     def json(self):
         return self.payload
@@ -98,8 +98,8 @@ def web(monkeypatch):
         def cover(self):
             """Make every song have a working Spotify cover"""
             self.pages["https://open.spotify.com/oembed"] = Response(
-                payload={"thumbnail_url": "https://i.scdn.co/300x300/cover"})
-            self.pages["https://i.scdn.co/640x640/cover"] = Response(JPEG)
+                payload={"thumbnail_url": cover_url(300)})
+            self.pages[cover_url("original")] = Response(JPEG)
 
     fake = Web()
     fake.pages, fake.requested = {}, []
@@ -108,9 +108,9 @@ def web(monkeypatch):
         fake.requested.append(url)
         return fake.pages.get(url, Response(status=404))
 
-    artwork = modules.load("artwork")
-    monkeypatch.setattr(artwork.requests, "get", get)
-    monkeypatch.setattr(artwork, "time", SimpleNamespace(sleep=lambda seconds: None))  # only there, not everywhere
+    covers = modules.load("covers")
+    monkeypatch.setattr(covers.requests, "get", get)
+    monkeypatch.setattr(covers, "time", SimpleNamespace(sleep=lambda seconds: None))  # only there, not everywhere
     return fake
 
 

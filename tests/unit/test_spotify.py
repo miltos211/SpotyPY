@@ -118,6 +118,12 @@ def test_track_format(source):
     assert result == [track(3, artists=["A", "B"])]
 
 
+def test_biggest_cover_is_saved():
+    album = {"images": [{"url": "640", "width": 640}, {"url": "300", "width": 300}]}
+    songs = tracks.get_playlist_tracks(FakeSpotify([spotify_item(1, album=album), spotify_item(2, album={"images": []})]), ID)
+    assert [song["cover_url"] for song in songs] == ["640", None]
+
+
 @pytest.mark.parametrize("source", ["playlist", "liked"])
 def test_removed_songs_are_dropped(source):
     assert len(GETTERS[source][0](FakeSpotify([{"track": None}, spotify_item(1), None]))) == 1

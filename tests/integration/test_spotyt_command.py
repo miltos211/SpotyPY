@@ -7,6 +7,7 @@ import sys
 import pytest
 
 from tests.integration.test_pipeline import NAMES, files, music, pushed, spotify  # noqa: F401 (fixtures)
+from tests.support.data import cover_url, jpeg
 from tests.support.modules import MODULES, ROOT, load
 
 command, errors = load("command"), load("errors")
@@ -116,8 +117,16 @@ def test_failures(run, monkeypatch, ytdlp_command):
 
 
 def test_songs_without_tags(run, monkeypatch):
-    monkeypatch.setattr(load("pool"), "add_tags_and_artwork", lambda path, entry: "failed")
+    monkeypatch.setattr(load("pool"), "add_tags_and_artwork", lambda path, entry, covers: "failed")
     assert "[WARNING] Downloaded without tags: 2" in run("run", "jazz")[1]
+
+
+def test_covers(run, web):
+    run("run", "jazz")
+    code, shown = run("covers", "jazz")
+    assert code == 0 and "[INFO] [2/2] Song 2: kept\n" in shown and "Bigger covers: 0, kept: 2, not downloaded: 0" in shown
+    web.pages[cover_url("original")] = web.Response(jpeg(800))
+    assert "Bigger covers: 2, kept: 0" in run("covers", "jazz")[1]
 
 
 def test_quiet_and_debug(run):

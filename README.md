@@ -106,6 +106,27 @@ and `metadata_failed` (downloaded, but tags or artwork are missing). The library
 calls your function after each song with `(done, total, song, result)`, where `result` is one of those words,
 and `spotyt.log.setup_logging("my_script")` turns on the usual messages.
 
+### Covers
+
+The biggest cover is tried first: the original (often 1000 to 2000 pixels), 640, then 300 pixels from Spotify, then 640 and 300 from YouTube.
+For originals from YouTube as well: `CoverFinder(youtube_sizes=("original", 640, 300))`.
+Songs that were downloaded with a small cover can get a bigger one. The music isn't downloaded again:
+
+```bash
+spotyt covers "My Playlist"
+```
+
+From Python you choose the sizes and sources, in the order they are tried:
+
+```python
+from spotyt import CoverFinder, Pipeline
+
+pipeline = Pipeline(covers=CoverFinder(sizes=(640, 300), sources=("spotify",)))
+pipeline.update_covers(pipeline.load("My Playlist"))
+
+cover = CoverFinder(sizes=(300,)).find(song)      # one song of playlist.songs. None if there is no cover
+```
+
 ## 🔧 Advanced Configuration
 
 ### Debug Logging

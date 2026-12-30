@@ -13,7 +13,7 @@ from tests.support.modules import IMPORT_PATHS, MODULES, ROOT, load
 
 # Which library folders each one may use
 ALLOWED = {"core": set(), "spotify": {"core"}, "audio": {"core"}, "youtube": {"core"}, "download": {"core", "audio"},
-           "pipeline": {"core", "spotify", "youtube", "download"}}
+           "pipeline": {"core", "spotify", "audio", "youtube", "download"}}
 
 # Outside libraries and the only places that may use them
 OWNERS = {

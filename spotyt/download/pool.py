@@ -4,6 +4,7 @@ import threading
 from collections import Counter
 from functools import partial
 
+from spotyt.audio.covers import CoverFinder
 from spotyt.audio.files import assign_filenames, remove_leftovers
 from spotyt.config import DEFAULT_THREADS
 from spotyt.download.worker import add_tags_and_artwork, download_song, get_song_names
@@ -32,8 +33,8 @@ def create_shared_context(entries, thread_count, output_dir=None):
         'cancelled': threading.Event()
     }
 
-def download_threaded(entries, output_dir, max_workers=DEFAULT_THREADS, json_path=None, on_progress=None):
-    """Download several songs at the same time. See _finish_all() for on_progress and the result"""
+def download_threaded(entries, output_dir, max_workers=DEFAULT_THREADS, json_path=None, on_progress=None, covers=None):
+    """Download several songs at the same time. See _finish_all() for on_progress, covers and the result"""
     shared_context = create_shared_context(entries, max_workers, output_dir)
     _log_songs(entries)
     total = len(entries)
@@ -49,13 +50,13 @@ def download_threaded(entries, output_dir, max_workers=DEFAULT_THREADS, json_pat
             futures = {executor.submit(download_song, (index, entry, total, output_dir, shared_context)): index
                        for index, entry in enumerate(entries, 1)}
             finished = ((futures[future], future.result) for future in as_finished(futures))
-            return _finish_all(finished, entries, json_path, on_progress)
+            return _finish_all(finished, entries, json_path, on_progress, covers)
     except BaseException:
         _save_progress(entries, json_path)  # Include downloads that were still finishing
         raise
 
-def download_sequential(entries, output_dir, json_path=None, on_progress=None):
-    """Download the songs one by one. See _finish_all() for on_progress and the result"""
+def download_sequential(entries, output_dir, json_path=None, on_progress=None, covers=None):
+    """Download the songs one by one. See _finish_all() for on_progress, covers and the result"""
     shared_context = create_shared_context(entries, 1, output_dir)
     _log_songs(entries)
     total = len(entries)
@@ -63,23 +64,25 @@ def download_sequential(entries, output_dir, json_path=None, on_progress=None):
     finished = ((index, partial(download_song, (index, entry, total, output_dir, shared_context)))
                 for index, entry in enumerate(entries, 1))
     try:
-        return _finish_all(finished, entries, json_path, on_progress)
+        return _finish_all(finished, entries, json_path, on_progress, covers)
     except BaseException:
         _save_progress(entries, json_path)
         raise
 
-def _finish_all(finished, entries, json_path, on_progress):
+def _finish_all(finished, entries, json_path, on_progress, covers):
     """
     Adds the tags and artwork of each download, and saves the progress. finished: yields (index, get_result).
     on_progress(done, total, entry, result) is called when nothing is left to do for a song. result: one of the words below.
+    covers: a CoverFinder with other sizes or sources.
     Returns how many songs ended in each way. "skipped": already there. "unavailable": no video, or it failed too often.
     "metadata_failed": downloaded, but the tags or artwork are missing
     """
+    covers = covers or CoverFinder()
     results = {"success": 0, "failed": 0, "skipped": 0, "unavailable": 0, "metadata_failed": 0}
     for done, (index, get_result) in enumerate(finished, 1):
         result = _get_result(get_result, index, entries)
         if isinstance(result, dict):
-            result = _add_metadata(index, len(entries), result)
+            result = _add_metadata(index, len(entries), result, covers)
         elif result not in results:
             result = "failed"
         results[result] += 1
@@ -121,12 +124,12 @@ def _get_result(get_result, index, entries):
         logger.warning(f"✗ [{index}/{total}] Download failed")
     return result
 
-def _add_metadata(index, total, song):
+def _add_metadata(index, total, song, covers):
     """Returns "success" or "metadata_failed" """
     name = os.path.basename(song["file_path"])
     logger.info(f"[{index}/{total}] Processing metadata: {name}")
     try:
-        if add_tags_and_artwork(song["file_path"], song["entry"]) == "success":
+        if add_tags_and_artwork(song["file_path"], song["entry"], covers) == "success":
             logger.info(f"✓ [{index}/{total}] Complete: {name}")
             return "success"
         logger.warning(f"⚠ [{index}/{total}] Downloaded but metadata failed")

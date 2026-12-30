@@ -198,8 +198,8 @@ def _count_attempt(shared_context, failed):
         shared_context['batch_attempts'] += 1
         shared_context['batch_failures'] += failed
 
-def add_tags_and_artwork(file_path, entry):
-    """Returns "success" or "failed" """
+def add_tags_and_artwork(file_path, entry, covers=None):
+    """covers: a CoverFinder. Returns "success" or "failed" """
     if not os.path.isfile(file_path):
         logger.error(f"File not found before metadata: {file_path}")
         return "failed"
@@ -208,7 +208,7 @@ def add_tags_and_artwork(file_path, entry):
         return "failed"
 
     if check_song_file(file_path, entry.get("spotify") or {}) in (COMPLETE, NO_COVER):
-        return _add_artwork(file_path, entry)
+        return _add_artwork(file_path, entry, covers)
     try:
         result = tag_from_enriched(entry, file_path)
     except Exception as e:
@@ -221,11 +221,11 @@ def add_tags_and_artwork(file_path, entry):
     if not os.path.isfile(file_path):
         logger.error(f"=== FILE DISAPPEARED === After tagging: {file_path}")
         return "failed"
-    return _add_artwork(file_path, entry)
+    return _add_artwork(file_path, entry, covers)
 
-def _add_artwork(file_path, entry):
+def _add_artwork(file_path, entry, covers):
     try:
-        result = embed_art_from_enriched(entry, file_path)
+        result = embed_art_from_enriched(entry, file_path, covers)
     except Exception as e:
         logger.error(f"=== ARTWORK EXCEPTION === Error: {str(e)}")
         logger.debug("Exception details:", exc_info=True)

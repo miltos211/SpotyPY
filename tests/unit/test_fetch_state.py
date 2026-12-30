@@ -218,15 +218,15 @@ class TestTagging:
     @pytest.mark.parametrize("step", ["tag_from_enriched", "embed_art_from_enriched"])
     def test_step_failures(self, monkeypatch, song, web, step):
         web.cover()
-        monkeypatch.setattr(worker, step, lambda e, path: {"status": 400, "error": "x"})
+        monkeypatch.setattr(worker, step, lambda e, path, *covers: {"status": 400, "error": "x"})
         assert worker.add_tags_and_artwork(str(song), entry(1)) == "failed"
-        monkeypatch.setattr(worker, step, lambda e, path: song.unlink() or {"status": 200})
+        monkeypatch.setattr(worker, step, lambda e, path, *covers: song.unlink() or {"status": 200})
         assert worker.add_tags_and_artwork(str(song), entry(1)) == "failed"
 
     @pytest.mark.parametrize("step", ["tag_from_enriched", "embed_art_from_enriched"])
     def test_step_crashes(self, monkeypatch, song, web, step):
         web.cover()
-        monkeypatch.setattr(worker, step, lambda e, path: 1 / 0)
+        monkeypatch.setattr(worker, step, lambda e, path, *covers: 1 / 0)
         assert worker.add_tags_and_artwork(str(song), entry(1)) == "failed"
 
 

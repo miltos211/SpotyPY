@@ -22,6 +22,15 @@ def show_downloads(playlist, counts):
     logger.info(f"Songs: {playlist.songs_folder}")
     return counts["success"] > 0 or counts["skipped"] > 0
 
+def show_cover(done, total, song, result):
+    logger.info(f"[{done}/{total}] {song['spotify']['name']}: {result}")
+
+def show_covers(counts):
+    logger.info(f"Bigger covers: {counts['updated']}, kept: {counts['kept']}, not downloaded: {counts['missing']}")
+    if counts["failed"]:
+        logger.warning(f"Without a cover: {counts['failed']}")
+    return not counts["failed"]
+
 def show_push(result):
     """Returns False if videos are missing because of the quota, or if none were added"""
     logger.info(f"Added: {result['added']}, failed: {result['failed']}, left out by the quota: {result['left']}")

@@ -40,7 +40,7 @@ def _check_song(song):
 def _check_track(track):
     if not isinstance(track, dict):
         return "its Spotify data is missing"
-    for field in ("name", "album", "release_date", "spotify_url", "id", "isrc"):
+    for field in ("name", "album", "release_date", "spotify_url", "id", "isrc", "cover_url"):
         if not isinstance(track.get(field), TEXT):
             return f'"{field}" is not a text'
     track["name"] = track.get("name") or ""

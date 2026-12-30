@@ -52,7 +52,8 @@ def _to_track(track):
         "duration_ms": track.get("duration_ms"),
         "spotify_url": (track.get("external_urls") or {}).get("spotify"),
         "id": track.get("id"),
-        "isrc": (track.get("external_ids") or {}).get("isrc")
+        "isrc": (track.get("external_ids") or {}).get("isrc"),
+        "cover_url": next((image["url"] for image in album.get("images") or [] if image.get("url")), None)  # the biggest is first
     }
 
 def liked_songs_path(base_dir=OUT_FOLDER):

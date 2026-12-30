@@ -6,6 +6,8 @@ from dataclasses import replace
 from functools import cached_property
 from pathlib import Path
 
+from spotyt.audio.artwork import replace_covers
+from spotyt.audio.covers import CoverFinder
 from spotyt.config import DEFAULT_THREADS, MAX_THREADS, OUT_FOLDER
 from spotyt.download.pool import download_sequential, download_threaded
 from spotyt.errors import DamagedFile, FileError, SpotytError, YouTubeError
@@ -33,12 +35,14 @@ class Pipeline:
 
     output_dir: gets the folders out/ and songs/
     threads: songs handled at the same time, 0 means one by one
+    covers: a CoverFinder with other sizes or sources, such as CoverFinder(sizes=(300,))
     """
-    def __init__(self, output_dir=".", threads=DEFAULT_THREADS):
+    def __init__(self, output_dir=".", threads=DEFAULT_THREADS, covers=None):
         if not 0 <= threads <= MAX_THREADS:
             raise ValueError(f"threads must be between 0 and {MAX_THREADS}")
         self.folder = Path(output_dir).expanduser().resolve()
         self.threads = threads
+        self.covers = covers or CoverFinder()
         self._finder = PlaylistFinder(self.folder, lambda: get_playlists(self._spotify))
 
     @cached_property
@@ -131,12 +135,20 @@ class Pipeline:
             playlist.songs_folder.mkdir(parents=True, exist_ok=True)
         except OSError as e:
             raise FileError(f"Failed to create the songs folder: {e}") from e
-        target = {"output_dir": str(playlist.songs_folder), "json_path": str(playlist.enriched_file), "on_progress": on_progress}
+        target = {"output_dir": str(playlist.songs_folder), "json_path": str(playlist.enriched_file), "on_progress": on_progress, "covers": self.covers}
         with self._working_on(playlist), locked(playlist.songs_folder / "download"):
             search_again(playlist.songs, self._match)
             if self.threads:
                 return download_threaded(playlist.songs, max_workers=self.threads, **target)
             return download_sequential(playlist.songs, **target)
+
+    def update_covers(self, playlist, on_progress=None):
+        """
+        Gives songs that are already downloaded a bigger cover, if there is one. The music stays as it is.
+        on_progress(done, total, song, result) and the counts: {"updated", "kept", "failed", "missing"}, see audio/artwork.py
+        """
+        with locked(playlist.songs_folder / "download"):
+            return replace_covers(playlist.songs, str(playlist.songs_folder), self.covers, on_progress)
 
     def push(self, playlist, privacy="private", title=None):
         """

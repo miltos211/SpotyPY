@@ -117,7 +117,7 @@ def test_same_result_with_and_without_threads(tmp_path, monkeypatch, ytdlp_comma
     web.cover()
     monkeypatch.setattr(ytdlp.time, "sleep", lambda seconds: None)
     if problem == "tags":
-        monkeypatch.setattr(pool, "add_tags_and_artwork", lambda path, song: "failed")
+        monkeypatch.setattr(pool, "add_tags_and_artwork", lambda path, song, covers: "failed")
     ytdlp_command.plan({"video000002": {"error": "ERROR: Private video"}})
     results, steps = [], []
     for threads in (0, 3):

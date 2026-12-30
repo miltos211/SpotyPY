@@ -4,7 +4,7 @@ import os
 import shlex
 import sys
 
-from spotyt.cli.common import describe_error, show_downloads, show_playlists, show_push
+from spotyt.cli.common import describe_error, show_cover, show_covers, show_downloads, show_playlists, show_push
 from spotyt.cli.menu import run_menu
 from spotyt.config import DEFAULT_THREADS, MAX_THREADS
 from spotyt.log import get_logger, setup_logging
@@ -62,6 +62,7 @@ def build_parser():
     add_playlist(add("export", export_songs, "Save the songs of a playlist"), liked_songs=True, limit=True)
     add_playlist(add("search", search_videos, "Find the YouTube videos of an exported playlist", threads))
     add_playlist(add("download", download_songs, "Download the songs of a searched playlist", threads))
+    add_playlist(add("covers", enlarge_covers, "Give downloaded songs a bigger cover, if there is one"))
     push = add("push", push_playlist, "Create the playlist on YouTube")
     add_playlist(push)
     push.add_argument("-p", "--privacy", choices=["private", "unlisted", "public"], default="private", help="default: private")
@@ -103,6 +104,9 @@ def search_videos(pipeline, args):
 def download_songs(pipeline, args):
     playlist = pipeline.load(args.playlist)
     return show_downloads(playlist, pipeline.download(playlist))
+
+def enlarge_covers(pipeline, args):
+    return show_covers(pipeline.update_covers(pipeline.load(args.playlist), on_progress=show_cover))
 
 def push_playlist(pipeline, args):
     return show_push(pipeline.push(pipeline.load(args.playlist), args.privacy, title=args.title))

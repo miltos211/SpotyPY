@@ -1,8 +1,9 @@
-"""Finding, downloading and embedding cover art."""
+"""Putting covers into MP3s. Finding them: test_covers.py"""
 import pytest
 from mutagen.id3 import APIC, ID3
 
-from tests.support.data import JPEG, PNG, entry, make_mp3
+from spotyt import CoverFinder
+from tests.support.data import JPEG, PNG, cover_url, entry, jpeg, make_mp3
 from tests.support.modules import load
 
 artwork = load("artwork")
@@ -17,46 +18,66 @@ def covers(path):
     return ID3(path).getall("APIC")
 
 
-def test_spotify_cover_is_preferred(web, song):
+def test_cover_is_found_and_added(web, song):
     web.cover()
-    result = artwork.embed_art_from_enriched(entry(1), str(song))
-    assert result == {"status": 200, "size": len(JPEG), "mime_type": "image/jpeg"}
+    assert artwork.embed_art_from_enriched(entry(1), str(song)) == {"status": 200, "size": len(JPEG), "mime_type": "image/jpeg"}
     assert covers(song)[0].data == JPEG
-    assert web.requested == ["https://open.spotify.com/oembed", "https://i.scdn.co/640x640/cover"]
 
 
-def test_small_spotify_cover_if_large_is_missing(web, song):
-    web.cover()
-    web.pages["https://i.scdn.co/300x300/cover"] = web.Response(PNG)
-    del web.pages["https://i.scdn.co/640x640/cover"]
-    assert artwork.embed_art_from_enriched(entry(1), str(song))["mime_type"] == "image/png"
+def test_own_cover_finder(web, song):
+    web.pages[cover_url(300)] = web.Response(PNG)
+    web.pages[cover_url("original")] = web.Response(JPEG)
+    small = CoverFinder(sizes=(300,))
+    assert artwork.embed_art_from_enriched(entry(1, cover_url=cover_url(640)), str(song), small)["mime_type"] == "image/png"
 
 
-def test_youtube_thumbnail_fallback(web, song):
-    web.pages["https://img/1.jpg"] = web.Response(PNG)
-    assert artwork.embed_art_from_enriched(entry(1), str(song))["status"] == 200
-    assert covers(song)[0].data == PNG
-
-
-@pytest.mark.parametrize("data", [entry(1), entry(1, video_id=None), entry(1, spotify_url=None), {"spotify": None}],
-                         ids=["nothing-online", "no-match", "no-url", "no-data"])
-def test_no_artwork_available(web, song, data):
+def test_no_cover_changes_nothing(web, song):
     before = song.read_bytes()
-    assert artwork.embed_art_from_enriched(data, str(song))["status"] == 400
+    assert artwork.embed_art_from_enriched(entry(1), str(song))["status"] == 400
     assert song.read_bytes() == before
 
 
-def test_match_without_thumbnails(web, song):
-    data = entry(1)
-    data["youtube"]["snippet"]["thumbnails"] = {}
-    assert artwork.embed_art_from_enriched(data, str(song))["status"] == 400
+class TestUpdate:
+    """Bigger covers for songs that are already there"""
+    @pytest.fixture
+    def update(self, tmp_path, web):
+        def run(old, online, **changes):
+            path, data = tmp_path / "Song 1.mp3", entry(1, cover_url=cover_url(640), **changes)
+            if old is not None:
+                load("tagger").tag_from_enriched(entry(1), str(make_mp3(path)))
+                if old:
+                    artwork.embed_cover_art(str(path), old)
+            web.pages.update({cover_url(size): web.Response(jpeg(1400 if size == "original" else size)) for size in online})
+            steps = []
+            counts = artwork.replace_covers([data], str(tmp_path), on_progress=lambda *step: steps.append(step))
+            result = next(name for name, count in counts.items() if count)
+            assert steps == [(1, 1, data, result)] and sum(counts.values()) == 1
+            return result, [load("covers").image_width(c.data) for c in covers(path)] if path.exists() else None
+        return run
 
+    @pytest.mark.parametrize("old, online, expected", [
+        (jpeg(300), [640], ("updated", [640])),
+        (jpeg(640), ["original"], ("updated", [1400])),
+        (jpeg(640), [640], ("kept", [640])),
+        (jpeg(640), [300], ("kept", [640])),
+        (jpeg(300), [], ("kept", [300])),
+        (b"", [300], ("updated", [300])),
+        (b"", [], ("failed", [])),
+        (None, [640], ("missing", None)),
+    ], ids=["bigger", "original", "same", "smaller", "offline", "had-none", "still-none", "not-downloaded"])
+    def test_result(self, update, old, online, expected):
+        assert update(old, online) == expected
 
-def test_embed_failure_tries_every_source(web, tmp_path):
-    web.cover()
-    web.pages["https://img/1.jpg"] = web.Response(PNG)
-    assert artwork.embed_art_from_enriched(entry(1), str(tmp_path / "gone.mp3"))["status"] == 400
-    assert "https://img/1.jpg" in web.requested
+    def test_big_enough_is_not_searched(self, update, web):
+        assert update(jpeg(1000), ["original"]) == ("kept", [1000]) and web.requested == []
+
+    def test_another_song_is_not_touched(self, update):
+        assert update(jpeg(300), [640], spotify_url="x", isrc="y", id="z") == ("missing", [300])
+
+    def test_cannot_be_saved(self, update, monkeypatch):
+        embed = artwork.embed_cover_art
+        monkeypatch.setattr(artwork, "embed_cover_art", lambda path, data, *mime: embed(path, data) if data == jpeg(300) else {"status": 400, "error": "full"})
+        assert update(jpeg(300), [640]) == ("failed", [300])
 
 
 def test_embedding_replaces_the_old_cover(song):
@@ -90,61 +111,8 @@ def test_embed_rejects_bad_files(tmp_path):
     assert artwork.embed_cover_art(str(tmp_path / "junk.mp3"), JPEG)["status"] == 400
 
 
-def test_download_retries(web, monkeypatch):
-    replies = iter([web.Response(status=500), web.Response(b"tiny"), web.Response(JPEG)])
-    monkeypatch.setattr(artwork.requests, "get", lambda url, **kw: next(replies))
-    assert artwork.download_image("u") == {"status": 200, "data": JPEG, "mime_type": "image/jpeg", "size": len(JPEG)}
-
-
-def test_a_web_page_is_no_cover(web, song):
-    """Some servers answer with a page instead of an error. The next source is used"""
-    web.cover()
-    web.pages["https://i.scdn.co/640x640/cover"] = web.Response(b"<html>" + b"x" * 500)
-    web.pages["https://i.scdn.co/300x300/cover"] = web.Response(PNG)
-    assert "not an image" in artwork.download_image("https://i.scdn.co/640x640/cover")["error"]
-    assert artwork.embed_art_from_enriched(entry(1), str(song))["mime_type"] == "image/png"
-
-
-def test_huge_download_is_stopped(web, monkeypatch):
-    monkeypatch.setattr(artwork, "MAX_IMAGE_BYTES", 1_000_000)
-    page = web.Response(JPEG + b"x" * 90_000_000)
-    read = []
-    chunks = page.iter_content(65536)
-    page.iter_content = lambda size: (read.append(chunk) or chunk for chunk in chunks)
-    web.pages["big"] = page
-    assert "bigger than 1 MB" in artwork.download_image("big", max_retries=1)["error"] and len(read) < 20
-
-
-def test_download_gives_up(web):
-    assert "after 3 attempts" in artwork.download_image("https://nowhere")["error"]
-    assert len(web.requested) == 3
-    assert artwork.download_image("u", max_retries=0)["status"] == 400
-
-
-def test_try_multiple_skips_empty_urls(web):
-    web.pages["b"] = web.Response(JPEG)
-    assert artwork.try_multiple_sources([None, "", "b"])["status"] == 200
-
-
-def test_oembed_without_thumbnail(web):
-    web.pages["https://open.spotify.com/oembed"] = web.Response(payload={})
-    assert "No thumbnail_url" in artwork.fetch_spotify_cover_url("x")["error"]
-
-
 @pytest.mark.parametrize("data, mime", [
     (JPEG, "image/jpeg"), (PNG, "image/png"), (b"GIF89a", "image/gif"), (b"RIFF....WEBPVP8", "image/webp"),
     (b"RIFF....WAVE", None), (b"<html>", None), (b"", None)])
 def test_image_format(data, mime):
     assert artwork.detect_image_format(data) == mime
-
-
-def test_thumbnail_order():
-    thumbs = {q: {"url": f"https://i.ytimg.com/{q}/hqdefault.jpg"} for q in ("default", "high", "medium")}
-    assert artwork.get_youtube_thumbnail_urls({"snippet": {"thumbnails": thumbs}}) == [
-        "https://i.ytimg.com/high/maxresdefault.jpg", "https://i.ytimg.com/high/hqdefault.jpg",
-        "https://i.ytimg.com/medium/hqdefault.jpg", "https://i.ytimg.com/default/hqdefault.jpg"]
-
-
-@pytest.mark.parametrize("data", [None, {}, "text", {"snippet": {}}, {"snippet": {"thumbnails": {"high": {}}}}])
-def test_no_thumbnails(data):
-    assert artwork.get_youtube_thumbnail_urls(data) == []
