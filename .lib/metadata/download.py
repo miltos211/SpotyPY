@@ -128,9 +128,10 @@ def run_yt_dlp_with_context(video_url, output_dir, audio_format="mp3", audio_qua
             "--max-sleep-interval", "15",  # Random up to 15 seconds
             "--limit-rate", "1M",  # 1MB/s bandwidth limit (appears more human)
             "--concurrent-fragments", "2",  # Limit fragments per video (less aggressive)
-            "--extractor-args", "youtube:player_client=web,mweb",  # Force web clients (avoid DRM issues)
-            "--user-agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36",  # Your Chrome user agent
-            "--extractor-args", "youtube:player_skip=configs",  # Skip problematic YouTube player config checks
+            "--js-runtimes", "node",  # Use Node.js for JavaScript execution
+            # No youtube extractor-args: yt-dlp's default clients work best. Forcing ios/android yields no
+            # audio formats, and player_skip=configs crashes yt-dlp 2026.12.06.
+            "--user-agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36",  # Current Chrome user agent
             "-o", output_template,
             video_url
         ]
@@ -148,11 +149,11 @@ def run_yt_dlp_with_context(video_url, output_dir, audio_format="mp3", audio_qua
             # Check for specific YouTube issues and log them appropriately
             stderr_lower = result.stderr.lower()
             if "some tv client https formats have been skipped as they are drm protected" in stderr_lower:
-                logger.info("YouTube DRM warning detected (TV client formats skipped) - using web client fallback")
+                logger.info("YouTube DRM warning detected (TV client formats skipped)")
             if "some web client https formats have been skipped" in stderr_lower:
                 logger.info("YouTube web client format issues detected - may affect quality")
             if "youtube is forcing sabr streaming" in stderr_lower:
-                logger.info("YouTube SABR streaming detected - handled by player config bypass")
+                logger.info("YouTube SABR streaming detected - some formats may be unavailable")
         
         if result.returncode == 0:
             # Try to find the downloaded file
@@ -329,12 +330,12 @@ def search_youtube_for_lyrics(query, expected_duration=None):
         if result.returncode == 0:
             lines = result.stdout.strip().split('\n')
             
-            # Parse the output (format: title, duration, id, title, duration, id, ...)
+            # Parse the output (format: title, id, duration, title, id, duration, ...)
             for i in range(0, len(lines), 3):
                 if i + 2 < len(lines):
                     title = lines[i]
-                    duration = lines[i + 1] if i + 1 < len(lines) else ""
-                    video_id = lines[i + 2] if i + 2 < len(lines) else ""
+                    video_id = lines[i + 1] if i + 1 < len(lines) else ""
+                    duration = lines[i + 2] if i + 2 < len(lines) else ""
                     
                     # Check if this looks like a lyrics video
                     title_lower = title.lower()
@@ -348,8 +349,8 @@ def search_youtube_for_lyrics(query, expected_duration=None):
                             return video_id
             
             # If no lyrics video found, return first result
-            if len(lines) >= 3:
-                return lines[2]  # First video ID
+            if len(lines) >= 2:
+                return lines[1]  # First video ID (second line)
                 
         return None
         

@@ -159,15 +159,13 @@ The application uses optimized yt-dlp settings to handle YouTube's anti-bot dete
 --max-sleep-interval 15               # Random delays up to 15 seconds
 --limit-rate 1M                       # 1MB/s bandwidth limit (appears human-like)
 --concurrent-fragments 2              # Limit fragments per video (less aggressive)
---extractor-args youtube:player_client=web,mweb  # Force web clients (avoid DRM)
+--js-runtimes node                    # Node.js runs YouTube's JavaScript challenges
 --user-agent "Chrome/139.0.0.0"      # Current Chrome user agent for authenticity
---extractor-args youtube:player_skip=configs     # Skip problematic player checks
 ```
 
 **Anti-blocking features**:
-- **Web client enforcement** - Avoids TV client DRM restrictions
+- **Default YouTube clients** - yt-dlp picks the clients that currently work
 - **Human-like timing** - Random delays and bandwidth limiting
-- **Player config bypass** - Prevents "empty file" errors from YouTube's new restrictions
 - **Thread-safe downloads** - Custom filenames prevent race conditions
 - **Smart Bot Detection** - Automatic recovery from YouTube's "Sign in to confirm you're not a bot" errors
 
@@ -201,8 +199,9 @@ The application includes an advanced bot detection recovery system that automati
 
 ## 📋 Requirements
 
-- **Python 3.8+** (3.11+ recommended)
-- **yt-dlp** - YouTube audio extraction
+- **Python 3.11+**
+- **Node.js** - Used by yt-dlp for YouTube downloads
+- **yt-dlp** (2026.12.6 or newer) - YouTube audio extraction
 - **Spotify API credentials** - Developer account required
 - **YouTube Music API** - Optional OAuth for playlist creation
 
@@ -406,9 +405,9 @@ python .debug/json_sync.py  # Interactive mode with prompts
 - Reduce thread count with `-t 1` or `-t 2`
 
 **"Empty file" or DRM errors**:
-- ✅ **Already fixed** - The app now forces web clients and bypasses problematic YouTube checks
-- If you see `Some tv client https formats have been skipped as they are DRM protected`, the fix handles this automatically
-- Update yt-dlp if issues persist: `pip install -U yt-dlp`
+- Make sure Node.js is installed and yt-dlp is up to date
+- If you see `Some tv client https formats have been skipped as they are DRM protected`, yt-dlp skipped those formats and uses other ones
+- Update yt-dlp if issues persist: `pip install -U "yt-dlp[default]"`
 
 **Missing metadata on some files**:
 - Check logs for specific song failures
@@ -454,7 +453,7 @@ python yt_FetchMK1.py -i input.json -o output/ --debug -t 1
 
 ## 🎯 Recent Improvements
 
-- ✅ **YouTube DRM Protection Bypass** - Fixed "empty file" errors with web client enforcement and player config bypass
+- ✅ **YouTube DRM Protection Bypass** - Uses yt-dlp's default YouTube clients with Node.js
 - ✅ **Threading Race Condition Fixes** - Resolved metadata cross-contamination issues
 - ✅ **Centralized Logging System** - Thread-safe logging with configurable levels
 - ✅ **Enhanced Debug Capabilities** - Comprehensive troubleshooting information
