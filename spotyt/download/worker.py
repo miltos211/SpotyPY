@@ -92,8 +92,8 @@ def _fetch_audio(song_data, filename):
     }
     result = _run_download(video_id, options)
 
-    # Ctrl+C also stops yt-dlp; don't count that as a failed attempt
-    if result["status"] != 200 and shared_context['cancelled'].is_set():
+    # Ctrl+C also stops yt-dlp, sometimes just before "cancelled" is set. Don't count that as a failed attempt
+    if result["status"] != 200 and shared_context['cancelled'].wait(timeout=1):
         return "cancelled"
 
     if result["status"] == 500:  # Blocked or broken, but not private or missing
