@@ -1,8 +1,12 @@
 #!/bin/bash
 
 # SpotifyToYT Pipeline Script
-# Usage: ./start.sh [playlist_name_or_url] [--debug]
-#    or: ./start.sh --liked-songs [--test-limit N] [--debug]
+# Usage: ./start.sh [playlist_name_or_url] [--resume|--fresh] [--debug]
+#    or: ./start.sh --liked-songs [--test-limit N] [--resume|--fresh] [--debug]
+#
+# --resume  reuse the last export and search, and only download what's missing
+# --fresh   export and search again (songs already downloaded are still skipped)
+# With neither, you are asked if an earlier run exists.
 
 set -e  # Exit on any error
 
@@ -10,6 +14,7 @@ set -e  # Exit on any error
 DEBUG_MODE=false
 LIKED_SONGS_MODE=false
 TEST_LIMIT=""
+RESUME_MODE="ask"
 PLAYLIST_INPUT=""
 ARGS=()
 
@@ -22,6 +27,14 @@ while [[ $# -gt 0 ]]; do
             ;;
         --liked-songs)
             LIKED_SONGS_MODE=true
+            shift
+            ;;
+        --resume)
+            RESUME_MODE="resume"
+            shift
+            ;;
+        --fresh)
+            RESUME_MODE="fresh"
             shift
             ;;
         --test-limit)
@@ -99,6 +112,42 @@ setup_directories() {
     mkdir -p songs
     mkdir -p logs
     print_success "Directories created"
+}
+
+# Decide whether to continue from an earlier run's enriched JSON.
+# Sets ENRICHED_JSON and returns 0 to resume, returns 1 to start fresh.
+try_resume() {
+    local enriched_file="$1"
+    
+    if [[ "$RESUME_MODE" == "fresh" ]]; then
+        return 1
+    fi
+    
+    local song_count=""
+    if [[ -f "$enriched_file" ]]; then
+        song_count=$(python -c 'import json, sys; print(len(json.load(open(sys.argv[1], encoding="utf-8"))))' "$enriched_file" 2>/dev/null) || song_count=""
+    fi
+    if [[ -z "$song_count" ]]; then
+        if [[ "$RESUME_MODE" == "resume" ]]; then
+            print_warning "No earlier run to resume - starting fresh"
+        fi
+        return 1
+    fi
+    
+    if [[ "$RESUME_MODE" == "ask" ]]; then
+        # Can't ask without a terminal
+        [[ -t 0 ]] || return 1
+        echo "Found an earlier run with $song_count songs: $enriched_file"
+        echo "Resuming won't pick up songs added to Spotify since then."
+        read -p "Resume it? (Y/n): " -n 1 -r
+        echo
+        if [[ $REPLY =~ ^[Nn]$ ]]; then
+            return 1
+        fi
+    fi
+    
+    export ENRICHED_JSON="$enriched_file"
+    print_success "Resuming $enriched_file ($song_count songs) - skipping export and search"
 }
 
 # Step 1a: Export Spotify liked songs
@@ -249,12 +298,20 @@ main() {
         check_python
         setup_directories
         
-        # Export liked songs and set playlist name
-        export_spotify_liked_songs
-        playlist_name="$PLAYLIST_NAME"
+        # The folder name contains the date, so look for the latest run from any day
+        local previous_run=""
+        if [[ -z "$TEST_LIMIT" ]]; then
+            previous_run=$(ls -t out/liked_songs_*-enriched.json 2>/dev/null | head -n 1) || true
+        fi
         
-        # Skip to pipeline
-        search_youtube_matches "$playlist_name"
+        if try_resume "$previous_run"; then
+            playlist_name=$(basename "$previous_run" "-enriched.json")
+        else
+            # Export liked songs and set playlist name
+            export_spotify_liked_songs
+            playlist_name="$PLAYLIST_NAME"
+            search_youtube_matches "$playlist_name"
+        fi
         download_audio_files "$playlist_name"
         create_youtube_playlist "$playlist_name"
         
@@ -265,7 +322,7 @@ main() {
         echo "=========================================="
         echo -e "${NC}"
         echo "Files created:"
-        echo "  Spotify JSON: $SPOTIFY_JSON"
+        [[ -z "$SPOTIFY_JSON" ]] || echo "  Spotify JSON: $SPOTIFY_JSON"
         echo "  Enriched JSON: $ENRICHED_JSON"
         echo "  Songs folder: $SONGS_DIR"
         echo ""
@@ -277,13 +334,13 @@ main() {
     
     # Check if playlist argument provided (regular playlist mode)
     if [[ -z "$PLAYLIST_INPUT" ]]; then
-        echo "Usage: $0 [--debug] [playlist_name_or_url_or_index]"
-        echo "   or: $0 [playlist_name_or_url_or_index] [--debug]"
-        echo "   or: $0 --liked-songs [--test-limit N] [--debug]"
+        echo "Usage: $0 [playlist_name_or_url_or_index] [--resume|--fresh] [--debug]"
+        echo "   or: $0 --liked-songs [--test-limit N] [--resume|--fresh] [--debug]"
         echo ""
         echo "Examples:"
         echo "  $0 \"My Awesome Playlist\"                   # Normal playlist operation"
         echo "  $0 --debug \"My Awesome Playlist\"           # Debug mode with playlist"
+        echo "  $0 \"My Awesome Playlist\" --resume          # Continue an earlier run"
         echo "  $0 --liked-songs                            # Export all liked songs"
         echo "  $0 --liked-songs --test-limit 5             # Export first 5 liked songs"
         echo "  $0 --liked-songs --test-limit 10 --debug    # Liked songs with debug"
@@ -304,8 +361,10 @@ main() {
     
     # Generate clean playlist name for file system
     if [[ "$playlist_input" == http* ]]; then
-        # For URLs, we'll get the name after export
-        playlist_name="playlist_$(date +%Y%m%d_%H%M%S)"
+        # Use the playlist ID, so the same URL always gets the same folder
+        local playlist_id="${playlist_input%%[?#]*}"
+        playlist_id="${playlist_id%/}"
+        playlist_name="playlist_$(clean_filename "${playlist_id##*/}")"
     elif [[ "$playlist_input" =~ ^[0-9]+$ ]]; then
         # For indices, get the actual playlist name first
         print_step "Getting playlist name for index $playlist_input..."
@@ -322,12 +381,12 @@ main() {
     fi
     
     # Run the pipeline
-    export_spotify_playlist "$playlist_input" "$playlist_name"
-    
-    # No need for post-export name extraction anymore - we get it upfront
     print_step "Using playlist name: $playlist_name"
     
-    search_youtube_matches "$playlist_name"
+    if ! try_resume "out/${playlist_name}-enriched.json"; then
+        export_spotify_playlist "$playlist_input" "$playlist_name"
+        search_youtube_matches "$playlist_name"
+    fi
     download_audio_files "$playlist_name"
     create_youtube_playlist "$playlist_name"
     
@@ -338,7 +397,7 @@ main() {
     echo "=========================================="
     echo -e "${NC}"
     echo "Files created:"
-    echo "  Spotify JSON: $SPOTIFY_JSON"
+    [[ -z "$SPOTIFY_JSON" ]] || echo "  Spotify JSON: $SPOTIFY_JSON"
     echo "  Enriched JSON: $ENRICHED_JSON"
     echo "  Songs folder: $SONGS_DIR"
     echo ""

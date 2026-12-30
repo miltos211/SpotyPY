@@ -8,6 +8,7 @@ import re
 from pathlib import Path
 from queue import Queue
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import contextmanager
 import multiprocessing
 
 # Setup path to .lib/
@@ -23,11 +24,17 @@ from utils.logging import create_logger
 # Import path utilities
 from utils.paths import PathValidator, validate_input_file, validate_directory
 
+# Filenames and checks for existing files
+from utils.songfiles import assign_filenames, check_song_file, COMPLETE, UNTAGGED
+
 # Import CLI utilities
 from utils.cli import add_common_arguments, validate_thread_count, create_standard_parser, COMMON_EPILOGS
 
 # Initialize logger
 logger = None
+
+# Guards download_state while the JSON is being saved
+state_lock = threading.RLock()
 
 def print_menu():
     print("\n=== YouTube Music Fetcher (Threaded Mode) ===")
@@ -79,16 +86,36 @@ def load_enriched_json(path):
         return None
 
 def save_enriched_json(data, path):
-    """Save updated JSON data back to file with download state tracking"""
+    """Save download state. Writes a temp file first, so an interruption can't corrupt the JSON"""
     logger.debug(f"Saving JSON to: {path}")
+    temp_path = f"{path}.tmp"
     try:
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2, ensure_ascii=False)
+        with state_lock:
+            content = json.dumps(data, indent=2, ensure_ascii=False)
+        with open(temp_path, "w", encoding="utf-8") as f:
+            f.write(content)
+        os.replace(temp_path, path)
         logger.debug(f"Successfully saved JSON with {len(data)} entries")
         return True
     except Exception as e:
         logger.error(f"Failed to save JSON: {e}")
         return False
+
+def create_shared_context(entries, thread_count):
+    """State shared by all download workers"""
+    filenames = assign_filenames(entries)
+    for entry in entries:
+        initialize_download_state(entry)
+    return {
+        'thread_count': thread_count,
+        'batch_failures': 0,
+        'batch_attempts': 0,
+        'lock': threading.Lock(),
+        'filenames': filenames,
+        'file_locks': {name: threading.Lock() for name in filenames},
+        'finished_files': set(),
+        'cancelled': threading.Event()
+    }
 
 def initialize_download_state(entry):
     """Initialize download_state if it doesn't exist"""
@@ -117,6 +144,10 @@ def should_skip_problem_song(download_state, max_failure_rate=0.8):
 
 def update_download_state(entry, status, error=None, file_path=None, delay_applied=None):
     """Update download_state with attempt results"""
+    with state_lock:
+        return _update_download_state(entry, status, error, file_path, delay_applied)
+
+def _update_download_state(entry, status, error, file_path, delay_applied):
     download_state = initialize_download_state(entry)
     
     # Update attempt count
@@ -192,16 +223,49 @@ def process_single_song_complete(song_data):
         logger.error(f"Exception in song {index}: {e}")
         return {"status": "exception", "index": index, "error": str(e)}
 
-def sanitize_filename(name):
-    """Create a safe filename from song/artist name"""
-    # Remove/replace characters that are problematic in filenames
-    safe_name = re.sub(r'[<>:"/\\|?*]', '', name)  # Remove illegal filename characters
-    safe_name = safe_name.replace(' ', ' ').strip()  # Normalize spaces
-    safe_name = safe_name[:100]  # Limit length to avoid filesystem issues
-    return safe_name
+def mark_existing_file(entry, file_path):
+    """Record a file that is already on disk, without counting a download attempt"""
+    with state_lock:
+        download_state = initialize_download_state(entry)
+        download_state['status'] = 'completed'
+        download_state['file_path'] = file_path
+        download_state['file_size'] = os.path.getsize(file_path)
+        download_state['completed_at'] = download_state['completed_at'] or time.strftime('%Y-%m-%d %H:%M:%S')
 
 def download_song_worker(song_data):
-    """Worker function for downloading a single song with JSON state tracking"""
+    """Download a song unless it is already on disk. Songs sharing a file run one at a time"""
+    index, entry, total, output_dir, shared_context = song_data
+    if shared_context['cancelled'].is_set():
+        return "cancelled"
+
+    filename = shared_context['filenames'][index - 1]
+    file_path = os.path.join(output_dir, f"{filename}.mp3")
+    spotify = entry.get('spotify') or {}
+
+    with shared_context['file_locks'][filename]:
+        if filename in shared_context['finished_files']:
+            mark_existing_file(entry, file_path)
+            logger.info(f"[{index}/{total}] Duplicate of a song from this run: {filename}")
+            return "skipped"
+
+        file_status = check_song_file(file_path, spotify)
+        if file_status == COMPLETE:
+            mark_existing_file(entry, file_path)
+            logger.info(f"[{index}/{total}] Already downloaded: {filename}")
+            return "skipped"
+        if file_status == UNTAGGED and entry['download_state']['status'] == 'completed':
+            # Download finished earlier, but the run stopped before tagging
+            logger.info(f"[{index}/{total}] Already downloaded, adding tags: {filename}")
+            result = {"status": "downloaded", "file_path": file_path, "entry": entry}
+        else:
+            result = _download_song(song_data, filename)
+
+        if isinstance(result, dict):
+            shared_context['finished_files'].add(filename)
+        return result
+
+def _download_song(song_data, safe_filename):
+    """Download a single song with JSON state tracking"""
     index, entry, total, output_dir, shared_context = song_data
     thread_id = threading.get_ident() % 1000
     thread_name = threading.current_thread().name
@@ -212,9 +276,7 @@ def download_song_worker(song_data):
     spotify_artists = entry.get('spotify', {}).get('artists', ['Unknown'])
     song_display = f"{spotify_name} by {', '.join(spotify_artists)}"
     
-    # Generate thread-safe filename using Spotify metadata (prevents race conditions)
-    safe_filename = sanitize_filename(spotify_name)
-    logger.debug(f"Generated safe filename: '{safe_filename}' from song: '{spotify_name}'")
+    logger.debug(f"Using filename: '{safe_filename}' for song: '{spotify_name}'")
     
     logger.debug(f"=== DOWNLOAD WORKER START === Song #{index}: '{song_display}' | Thread: {thread_name} (ID:{thread_id}) | PID: {process_id}")
     logger.debug(f"Download worker started for song {index}")
@@ -269,6 +331,10 @@ def download_song_worker(song_data):
     logger.debug(f"Download attempt with safe filename: '{safe_filename}'")
     
     logger.debug(f"Primary download result: {download_result.get('status', 'Unknown')}")
+
+    # Ctrl+C also stops yt-dlp; don't count that as a failed attempt
+    if download_result["status"] != 200 and shared_context['cancelled'].is_set():
+        return "cancelled"
 
     # If primary download failed with YouTube blocking, try lyrics video fallback
     if download_result["status"] == 500:  # YouTube blocking detected
@@ -445,6 +511,22 @@ def process_metadata_worker(file_path, entry, thread_id):
     
     return "success"
 
+@contextmanager
+def download_pool(max_workers, shared_context, save_progress):
+    """Thread pool that, on Ctrl+C, drops queued songs and saves progress"""
+    executor = ThreadPoolExecutor(max_workers=max_workers)
+    try:
+        yield executor
+    except KeyboardInterrupt:
+        shared_context['cancelled'].set()
+        logger.warning("Interrupted - stopping downloads and saving progress")
+        save_progress()
+        executor.shutdown(wait=True, cancel_futures=True)
+        save_progress()  # Include downloads that were still finishing
+        raise
+    finally:
+        executor.shutdown(wait=True)
+
 def process_songs_threaded(entries, output_dir, max_workers=3, json_path=None):
     """Process songs using hybrid approach: threaded downloads, sequential metadata with JSON state tracking"""
     logger.debug(f"=== HYBRID PROCESSING START === Workers: {max_workers}, Songs: {len(entries)}, PID: {os.getpid()}")
@@ -452,14 +534,7 @@ def process_songs_threaded(entries, output_dir, max_workers=3, json_path=None):
     logger.debug(f"JSON state tracking: {'enabled' if json_path else 'disabled'}")
     
     # Create shared context for batch tracking and thread coordination
-    shared_context = {
-        'thread_count': max_workers,
-        'batch_failures': 0,
-        'batch_attempts': 0,
-        'lock': threading.Lock(),
-        'json_path': json_path,
-        'entries': entries  # Reference to entries for JSON saving
-    }
+    shared_context = create_shared_context(entries, max_workers)
     
     # Log all song assignments upfront
     logger.debug(f"=== SONG ASSIGNMENT TABLE ===")
@@ -487,7 +562,11 @@ def process_songs_threaded(entries, output_dir, max_workers=3, json_path=None):
     
     # Phase 1: Threaded downloads
     logger.debug(f"=== THREAD POOL START === Creating ThreadPoolExecutor with {max_workers} workers | PID: {os.getpid()}")
-    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+    def save_progress():
+        if json_path:
+            save_enriched_json(entries, json_path)
+
+    with download_pool(max_workers, shared_context, save_progress) as executor:
         logger.debug(f"=== SUBMITTING TASKS === About to submit {len(song_data_list)} download tasks")
         
         # Submit all download tasks with detailed logging
@@ -534,6 +613,10 @@ def process_songs_threaded(entries, output_dir, max_workers=3, json_path=None):
                 logger.error(f"=== FUTURE EXCEPTION === Song #{song_index}: '{song_name}' | Error: {e}")
                 logger.debug(f"Exception details:", exc_info=True)
                 logger.error(f"✗ [{song_index}/{total}] Download exception: {str(e)}")
+                download_result = "failed"
+
+            if download_result != "skipped":
+                save_progress()
     
     logger.debug(f"=== THREAD POOL END === All download tasks completed | Downloaded: {len(downloaded_files)}, Failed: {results['failed']}, Skipped: {results['skipped']}")
     
@@ -596,7 +679,7 @@ def process_songs_threaded(entries, output_dir, max_workers=3, json_path=None):
     
     return results
 
-def process_songs_sequential(entries, output_dir):
+def process_songs_sequential(entries, output_dir, json_path=None):
     """Process songs sequentially (original method)"""
     logger.debug("Starting sequential processing")
     
@@ -608,12 +691,7 @@ def process_songs_sequential(entries, output_dir):
     logger.info(f"Downloading {total} tracks sequentially...")
     
     # Create basic shared context for sequential mode
-    shared_context = {
-        'thread_count': 1,
-        'batch_failures': 0,
-        'batch_attempts': 0,
-        'lock': threading.Lock()
-    }
+    shared_context = create_shared_context(entries, 1)
     
     # Download phase
     for i, entry in enumerate(entries, 1):
@@ -626,6 +704,13 @@ def process_songs_sequential(entries, output_dir):
             skipped += 1
         else:
             failed += 1
+
+        if json_path and result != "skipped":
+            save_enriched_json(entries, json_path)
+
+    # Skipped songs may have updated state too
+    if json_path:
+        save_enriched_json(entries, json_path)
 
     logger.debug(f"Download phase complete. Downloaded: {len(downloaded)}, Skipped: {skipped}, Failed: {failed}")
     logger.info(f"Starting metadata embedding...")
@@ -711,7 +796,7 @@ def run_cli_mode(args):
     
     if thread_count == 0:
         logger.info("Using sequential processing")
-        results = process_songs_sequential(entries, str(output_dir))
+        results = process_songs_sequential(entries, str(output_dir), json_path=str(input_path))
     else:
         logger.info(f"Using threaded processing with {thread_count} workers")
         logger.info(f"JSON state tracking enabled: {str(input_path)}")
@@ -772,7 +857,7 @@ def run_interactive_mode():
                 logger.info(f"JSON state tracking enabled: {json_path}")
                 results = process_songs_threaded(entries, output_dir, thread_count, json_path=json_path)
             else:  # Sequential
-                results = process_songs_sequential(entries, output_dir)
+                results = process_songs_sequential(entries, output_dir, json_path=json_path)
 
             end_time = time.time()
             duration = end_time - start_time

@@ -25,82 +25,9 @@ from pathlib import Path
 import shutil
 from typing import Dict, List, Tuple, Optional
 
-def sanitize_filename(filename: str) -> str:
-    """
-    Sanitize filename to match the same logic used in yt_FetchMK1.py
-    This ensures we look for files with the correct names.
-    """
-    # Remove/replace problematic characters
-    safe_name = filename
-    replacements = {
-        '/': '-', '\\': '-', ':': '-', '*': '-', '?': '-',
-        '"': "'", '<': '-', '>': '-', '|': '-',
-        '\n': ' ', '\r': ' ', '\t': ' '
-    }
-    
-    for old, new in replacements.items():
-        safe_name = safe_name.replace(old, new)
-    
-    # Remove multiple spaces and strip
-    while '  ' in safe_name:
-        safe_name = safe_name.replace('  ', ' ')
-    safe_name = safe_name.strip()
-    
-    # Handle Windows reserved names
-    reserved_names = ['CON', 'PRN', 'AUX', 'NUL'] + [f'COM{i}' for i in range(1, 10)] + [f'LPT{i}' for i in range(1, 10)]
-    if safe_name.upper() in reserved_names:
-        safe_name = f"{safe_name}_track"
-    
-    # Limit length to avoid filesystem issues
-    if len(safe_name) > 100:
-        safe_name = safe_name[:100]
-    
-    return safe_name
-
-def find_mp3_files(songs_dir: str) -> Dict[str, str]:
-    """
-    Scan songs directory and return dict of {sanitized_name: full_path}
-    """
-    mp3_files = {}
-    
-    if not os.path.exists(songs_dir):
-        print(f"Songs directory not found: {songs_dir}")
-        return mp3_files
-    
-    print(f"Scanning directory: {songs_dir}")
-    
-    for root, dirs, files in os.walk(songs_dir):
-        for file in files:
-            if file.lower().endswith('.mp3'):
-                full_path = os.path.join(root, file)
-                # Remove .mp3 extension to get base name
-                base_name = file[:-4]
-                mp3_files[base_name] = full_path
-    
-    print(f"Found {len(mp3_files)} MP3 files")
-    return mp3_files
-
-def validate_mp3_file(file_path: str) -> bool:
-    """
-    Validate that MP3 file exists and is not corrupted/empty
-    """
-    try:
-        if not os.path.exists(file_path):
-            return False
-        
-        size = os.path.getsize(file_path)
-        if size < 1024:  # Less than 1KB is suspicious
-            print(f"⚠️  Suspicious small file: {os.path.basename(file_path)} ({size} bytes)")
-            return False
-        
-        # Try to open file to check accessibility
-        with open(file_path, 'rb') as f:
-            f.read(1024)  # Read first KB to verify accessibility
-        
-        return True
-    except Exception as e:
-        print(f"File validation failed for {os.path.basename(file_path)}: {e}")
-        return False
+# Use the downloader's own filename and file checks
+sys.path.append(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), '.lib'))
+from utils.songfiles import assign_filenames, check_song_file, COMPLETE, UNTAGGED
 
 def sync_json_with_mp3s(json_path: str, songs_dir: str, dry_run: bool = False) -> Dict[str, int]:
     """
@@ -116,8 +43,7 @@ def sync_json_with_mp3s(json_path: str, songs_dir: str, dry_run: bool = False) -
         print(f"Failed to load JSON: {e}")
         return {}
     
-    # Get existing MP3 files
-    mp3_files = find_mp3_files(songs_dir)
+    filenames = assign_filenames(data)
     
     stats = {
         'found': 0,
@@ -133,9 +59,6 @@ def sync_json_with_mp3s(json_path: str, songs_dir: str, dry_run: bool = False) -
         spotify = entry.get('spotify', {})
         song_name = spotify.get('name', 'Unknown')
         artists = ', '.join(spotify.get('artists', ['Unknown']))
-        
-        # Generate expected filename (same logic as yt_FetchMK1.py)
-        expected_filename = sanitize_filename(song_name)
         
         # Initialize download_state if missing
         if 'download_state' not in entry:
@@ -155,18 +78,11 @@ def sync_json_with_mp3s(json_path: str, songs_dir: str, dry_run: bool = False) -
         current_status = download_state.get('status', 'pending')
         current_path = download_state.get('file_path')
         
-        # Check if MP3 file exists
-        found_file = None
-        if expected_filename in mp3_files:
-            found_file = mp3_files[expected_filename]
-        else:
-            # Fallback: search by song name (fuzzy match)
-            for mp3_name, mp3_path in mp3_files.items():
-                if song_name.lower() in mp3_name.lower() or mp3_name.lower() in song_name.lower():
-                    found_file = mp3_path
-                    break
+        # Untagged files only count if the download is known to have finished
+        found_file = os.path.join(songs_dir, f"{filenames[i]}.mp3")
+        file_status = check_song_file(found_file, spotify)
         
-        if found_file and validate_mp3_file(found_file):
+        if file_status == COMPLETE or (file_status == UNTAGGED and current_status == 'completed'):
             # File exists and is valid
             stats['found'] += 1
             
@@ -179,14 +95,14 @@ def sync_json_with_mp3s(json_path: str, songs_dir: str, dry_run: bool = False) -
                 stats['updated'] += 1
                 print(f"[{i+1}/{len(data)}] Found: {song_name} by {artists}")
             
-        elif found_file and not validate_mp3_file(found_file):
-            # File exists but is corrupted
+        elif os.path.exists(found_file):
+            # Corrupted, partial, or a different song
             stats['corrupted'] += 1
             download_state['status'] = 'pending'
             download_state['file_path'] = None
-            download_state['last_error'] = 'File corrupted - needs re-download'
+            download_state['last_error'] = 'File corrupted, incomplete or a different song - needs re-download'
             stats['updated'] += 1
-            print(f"[{i+1}/{len(data)}] Corrupted (will re-download): {song_name} by {artists}")
+            print(f"[{i+1}/{len(data)}] Unusable (will re-download): {song_name} by {artists}")
             
         else:
             # File is missing
@@ -248,7 +164,7 @@ def main():
         print(f"JSON file not found: {json_path}")
         return
     
-    songs_dir = input("Enter path to songs directory (default: songs/): ").strip()
+    songs_dir = input("Enter path to this playlist's songs folder (default: songs/): ").strip()
     if not songs_dir:
         songs_dir = "songs/"
     

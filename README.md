@@ -36,7 +36,8 @@ A comprehensive Python application that transfers Spotify playlists to YouTube M
 - **Backward compatibility** - all existing JSON files continue working
 
 **Resume & Recovery System** 🔄
-- **Perfect resume capability** - automatically detects missing/corrupted files
+- **Automatic resume** - rerun the download and finished songs are skipped; progress is saved after every song
+- **One file per song** - different songs with the same title get the artist added to the filename
 - **Smart synchronization** - updates JSON state to match actual downloaded files
 - **One-command resume** - `.debug/resume_download.sh` for complete automation
 - **Safe operation** - automatic backups and dry-run modes for testing
@@ -355,6 +356,7 @@ The project includes several utility scripts for advanced users:
 
 #### **Resume & Recovery System**
 ```bash
+# In these commands, songs/ is the folder holding that playlist's MP3s
 # Interactive JSON-MP3 sync with dry-run mode
 python .debug/json_sync.py
 
@@ -370,7 +372,8 @@ python .debug/json_sync_batch.py out/enriched.json songs/ [--dry-run]
 - **🔧 State Synchronization** - Updates JSON to reflect actual file status  
 - **💾 Safe Operation** - Creates automatic backups before modifications
 - **🛡️ Corruption Detection** - Identifies and marks corrupted files for re-download
-- **🎯 Perfect Resume** - Downloads only missing/corrupted tracks
+- **🎯 Resume** - Downloads only missing or unusable tracks and finishes incomplete tagging
+- **♻️ Re-download a song** - Delete its MP3 and run the download again
 - **📊 Detailed Reports** - Shows exactly what needs to be downloaded
 
 #### **URL Extraction Tool**
@@ -428,6 +431,8 @@ python .debug/json_sync.py  # Interactive mode with prompts
 - **Intelligent retry** - Failed tracks retried with smart delays to avoid repeated blocking
 
 **Resume Interrupted Downloads**:
+- **Easiest way** - run the same `./start.sh` command again and choose to resume, or add `--resume`
+- **Refresh instead** - `--fresh` exports and searches again to pick up new songs; downloaded songs are still skipped
 - **Automatic detection** - Resume utilities detect missing/corrupted files
 - **Perfect synchronization** - JSON state updated to match actual files
 - **One-command resume** - `.debug/resume_download.sh` handles everything automatically

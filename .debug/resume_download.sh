@@ -1,19 +1,17 @@
 #!/bin/bash
-"""
-Resume Download Helper for SpotifyToYT
-
-This script automates the resume process:
-1. Syncs JSON with existing MP3 files
-2. Runs yt_FetchMK1.py to download missing tracks
-3. Provides summary report
-
-Usage:
-    .debug/resume_download.sh <enriched_json> <songs_dir> [threads]
-
-Examples:
-    .debug/resume_download.sh out/playlist_enriched.json songs/ 3
-    .debug/resume_download.sh out/liked_songs_enriched.json songs/liked_songs_05-09-25/
-"""
+# Resume Download Helper for SpotifyToYT
+#
+# This script automates the resume process:
+# 1. Syncs JSON with existing MP3 files
+# 2. Runs yt_FetchMK1.py to download missing tracks
+# 3. Provides summary report
+#
+# Usage:
+#     .debug/resume_download.sh <enriched_json> <songs_dir> [threads]
+#
+# Examples:
+#     .debug/resume_download.sh out/playlist_enriched.json songs/ 3
+#     .debug/resume_download.sh out/liked_songs_enriched.json songs/liked_songs_05-09-25/
 
 # Colors for output
 RED='\033[0;31m'
@@ -69,13 +67,11 @@ sync_result=$?
 if [ $sync_result -eq 2 ]; then
     print_color $RED "Sync failed with error"
     exit 1
-elif [ $sync_result -eq 0 ]; then
-    print_color $GREEN "All tracks already downloaded - nothing to resume!"
-    exit 0
 fi
 
 # Step 2: Resume download
-print_color $YELLOW "Step 2: Resuming download for missing tracks..."
+# Always run this: it also finishes tagging, and skips completed songs quickly
+print_color $YELLOW "Step 2: Downloading missing tracks and finishing tags..."
 echo ""
 
 python yt_FetchMK1.py -i "$ENRICHED_JSON" -o "$SONGS_DIR" -t "$THREADS"
