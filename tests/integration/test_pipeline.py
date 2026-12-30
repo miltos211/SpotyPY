@@ -159,6 +159,38 @@ def test_load(pipe, music):
     assert set(pipe.load("jazz").songs[0]) == {"spotify", "youtube", "download_state"}
 
 
+def test_open_file(pipe, tmp_path, ytdlp_command):
+    """Files with names of your own"""
+    other = tmp_path / "mine" / "best.json"
+    other.parent.mkdir()
+    pipe.export("jazz").export_file.rename(other)
+    exported = pipe.open_file(other)
+    assert (exported.name, exported.enriched_file) == ("best", other.with_name("best-enriched.json"))
+    pipe.search(exported)
+
+    searched = pipe.open_file(str(exported.enriched_file), songs_folder=tmp_path / "mp3")
+    assert searched.name == "best" and searched.enriched_file == exported.enriched_file
+    assert pipe.download(searched)["success"] == 2
+    assert files(tmp_path / "mp3") == ["Song 1.mp3", "Song 2.mp3"]
+    assert pipe.open_file(searched.enriched_file).songs[0]["download_state"]["status"] == "completed"
+    assert pipe.open_file(searched.enriched_file).songs_folder == pipe.folder / "songs/best"
+    assert files(pipe.folder) == []
+
+
+def test_earlier_files(pipe):
+    assert pipe.earlier_files() == []
+    jazz = pipe.run("jazz")[0]
+    liked = pipe.run_liked_songs(limit=1)[0]
+    os.utime(jazz.enriched_file, (1, 1))
+    os.utime(liked.export_file, (1, 1))
+    assert pipe.earlier_files() == [liked.enriched_file, jazz.enriched_file]
+    assert pipe.earlier_files(searched=False) == [jazz.export_file, liked.export_file]
+    for playlist in (jazz, liked):  # the usual places, whichever file is opened
+        for file in (playlist.export_file, playlist.enriched_file):
+            opened = pipe.open_file(file)
+            assert (opened.enriched_file, opened.songs_folder) == (playlist.enriched_file, playlist.songs_folder)
+
+
 def test_no_songs(pipe, spotify):
     spotify.items.clear()
     result = pipe.export("jazz")

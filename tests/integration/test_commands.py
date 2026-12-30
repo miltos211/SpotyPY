@@ -1,4 +1,4 @@
-"""Every script starts on its own, from any folder, and the steps understand each other's files."""
+"""The tools start from any folder, and all parts understand each other's files."""
 import json
 import subprocess
 import sys
@@ -6,19 +6,12 @@ import sys
 import pytest
 
 from tests.support.data import entry, make_mp3, spotify_item
-from tests.support.modules import MODULES, ROOT, SCRIPTS, TOOLS, load
+from tests.support.modules import TOOLS, load
 from tests.unit.test_push import FakeYouTube
 from tests.unit.test_search import FakeMusic, hit
 from tests.unit.test_spotify import ID, FakeSpotify
 
 pytestmark = pytest.mark.slow
-
-
-@pytest.mark.parametrize("script", SCRIPTS)
-def test_help(script):
-    result = subprocess.run([sys.executable, "-m", MODULES[script], "--help"], cwd=ROOT, capture_output=True, text=True)
-    assert result.returncode == 0, result.stderr
-    assert "--debug" in result.stdout and MODULES[script] in result.stdout
 
 
 def test_tools_from_another_folder(tmp_path):
@@ -35,34 +28,25 @@ def test_tools_from_another_folder(tmp_path):
     assert run("json_sync_batch.py", "x.json", "songs", "--dry-run").returncode == 1
 
 
-def test_whole_pipeline(tmp_path, monkeypatch, logs, web, ytdlp_command):
+def test_whole_pipeline(tmp_path, monkeypatch, web, ytdlp_command):
     """Spotify -> JSON -> matches -> MP3s -> YouTube playlist, only the outside world is fake"""
     web.cover()
+    pipeline, youtube = load("pipeline"), FakeYouTube()
+    songs = [spotify_item(n, name=name) for n, name in enumerate(["Hello", "Hello", "Ζορμπάς/2"], 1)]
     monkeypatch.setattr(load("music").time, "sleep", lambda s: None)
-    monkeypatch.setattr(load("exporter"), "connect_spotify",
-                        lambda: FakeSpotify([spotify_item(n, name=name) for n, name in enumerate(["Hello", "Hello", "Ζορμπάς/2"], 1)]))
-    monkeypatch.setattr(load("exporter"), "get_playlists", lambda sp: [])
-    monkeypatch.setattr(load("search"), "connect_youtube_music",
-                        lambda: FakeMusic(songs=lambda query: [hit(f"vid{query.split()[1]}")]))
-    youtube = FakeYouTube()
-    monkeypatch.setattr(load("push"), "connect_youtube", lambda: youtube)
+    monkeypatch.setattr(pipeline, "connect_spotify", lambda: FakeSpotify(songs))
+    monkeypatch.setattr(pipeline, "connect_youtube_music", lambda: FakeMusic(songs=lambda query: [hit(f"vid{query.split()[1]}")]))
+    monkeypatch.setattr(pipeline, "connect_youtube", lambda: youtube)
 
-    def run(step, *argv):
-        monkeypatch.setattr("sys.argv", [step, *argv])
-        with pytest.raises(SystemExit) as stop:
-            load(step).main()
-        assert stop.value.code == 0
+    pipe = pipeline.Pipeline()
+    playlist, _ = pipe.run(ID)
+    pipe.push(playlist)
 
-    run("exporter", "--playlist-id", ID, "-o", "out/a.json")
-    run("search", "-i", "out/a.json", "-o", "out/b.json", "-t", "3")
-    run("fetch", "-i", "out/b.json", "-o", "songs", "-t", "3")
-    run("push", "-i", "out/b.json", "-t", "Mine")
-
-    entries = json.loads((tmp_path / "out" / "b.json").read_text(encoding="utf-8"))
+    entries = json.loads((tmp_path / "out" / f"{ID}-enriched.json").read_text(encoding="utf-8"))
     files = load("songfiles")
     assert files.assign_filenames(entries) == ["Hello", "Hello - Artist 2", "Ζορμπάς2"]
     for name, item in zip(files.assign_filenames(entries), entries):
-        assert files.check_song_file(f"songs/{name}.mp3", item["spotify"]) == "complete"
+        assert files.check_song_file(f"songs/{ID}/{name}.mp3", item["spotify"]) == "complete"
     assert youtube.added == ["vid1", "vid2", "vid3"]
 
 
@@ -115,7 +99,7 @@ class TestSync:
         monkeypatch.setattr("sys.argv", ["sync", "x.json", "songs"])
         with pytest.raises(SystemExit) as stop:
             load("json_sync_batch").main()
-        assert stop.value.code == 2, "resume_download.sh stops on 2"
+        assert stop.value.code == 2
 
     def test_menu(self, folder, answers, capsys):
         for replies in [("",), ("nope",), ("x.json", "", "n", "n"), ("x.json", "", "y"), ("x.json", "songs", "n", "y")]:

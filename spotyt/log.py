@@ -10,9 +10,6 @@ import sys
 import threading
 from pathlib import Path
 
-# Thread-safe print lock for legacy compatibility
-print_lock = threading.Lock()
-
 # Every logger of the project is a child of this one and follows its settings
 ROOT_NAME = "spotyt"
 logging.getLogger(ROOT_NAME).addHandler(logging.NullHandler())
@@ -88,79 +85,3 @@ def get_logger(name: str = None) -> logging.Logger:
         name = Path(frame.f_globals.get('__file__', 'unknown')).stem
 
     return logging.getLogger(f"{ROOT_NAME}.{name}")
-
-def thread_safe_print(message: str):
-    """
-    Thread-safe print function for legacy compatibility.
-    Use logger.info() instead when possible.
-    """
-    with print_lock:
-        print(message)
-
-class LoggerAdapter:
-    """
-    Adapter to make transitioning from print/debug_log easier.
-    Provides familiar method names while using proper logging.
-    """
-    
-    def __init__(self, logger_name: str):
-        self.logger = get_logger(logger_name)
-    
-    def info(self, message: str, **kwargs):
-        """Log info message"""
-        self.logger.info(message, **kwargs)
-    
-    def debug(self, message: str, **kwargs):
-        """Log debug message"""
-        self.logger.debug(message, **kwargs)
-    
-    def warning(self, message: str, **kwargs):
-        """Log warning message"""
-        self.logger.warning(message, **kwargs)
-    
-    def error(self, message: str, **kwargs):
-        """Log error message"""
-        self.logger.error(message, **kwargs)
-    
-    def exception(self, message: str, **kwargs):
-        """Log error message with the current exception's stack trace"""
-        self.logger.exception(message, **kwargs)
-    
-    def success(self, message: str):
-        """Log success message (as info with prefix)"""
-        self.logger.info(f"✓ {message}")
-    
-    def progress(self, current: int, total: int, message: str = ""):
-        """Log progress message"""
-        if message:
-            self.logger.info(f"[{current}/{total}] {message}")
-        else:
-            self.logger.info(f"Progress: {current}/{total}")
-    
-    # Legacy compatibility methods
-    def debug_log(self, message: str, level: str = "INFO"):
-        """Legacy compatibility for debug_log function"""
-        level_map = {
-            "INFO": self.info,
-            "DEBUG": self.debug,
-            "WARNING": self.warning,
-            "ERROR": self.error,
-            "WARN": self.warning
-        }
-        log_func = level_map.get(level.upper(), self.info)
-        log_func(message)
-
-# Example usage functions for easy migration
-def create_logger(script_name: str, quiet: bool = False) -> LoggerAdapter:
-    """
-    Create a logger adapter for easy migration from print statements.
-    
-    Args:
-        script_name: Name of the script
-        quiet: If True, suppress verbose console output
-    
-    Returns:
-        LoggerAdapter: Easy-to-use logger adapter
-    """
-    setup_logging(script_name, quiet=quiet)
-    return LoggerAdapter(script_name)

@@ -148,7 +148,7 @@ class TestSpeed:
     def test_naming(self, library_of_10000):
         assert self.timed(lambda: load("songfiles").assign_filenames(library_of_10000)) < 2
 
-    def test_saving(self, library_of_10000, logs, tmp_path):
+    def test_saving(self, library_of_10000, tmp_path):
         """Runs after every download"""
         assert self.timed(lambda: load("store").save_tracks(library_of_10000, str(tmp_path / "x.json"))) < 3
 

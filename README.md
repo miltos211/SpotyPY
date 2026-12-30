@@ -10,7 +10,7 @@ A comprehensive Python application that transfers Spotify playlists to YouTube M
 - 🎨 **Professional Tagging** - Album art, track info, and Spotify URLs
 - 🚀 **Multi-threaded Processing** - Concurrent downloads for maximum speed
 - 🐛 **Advanced Debugging** - Comprehensive logging system with configurable levels
-- 🖥️ **Multiple Interfaces** - Guided script, `spotyt` command and Python library
+- 🖥️ **Multiple Interfaces** - Menu, `spotyt` command and Python library
 - 📱 **Cross-platform** - Works on Windows, macOS, and Linux
 - 🔒 **Thread-safe Operations** - Robust concurrent processing without race conditions
 - 🤖 **Smart Bot Detection** - Automatic YouTube anti-bot recovery with context-aware delays
@@ -27,7 +27,7 @@ A comprehensive Python application that transfers Spotify playlists to YouTube M
 **Liked Songs Integration** ❤️
 - **Complete library access** - export all your Spotify liked songs
 - **Date-based organization** - automatic `liked_songs_DD-MM-YY/` folder structure
-- **Test limiting** - `--test-limit N` for safe testing with large libraries
+- **Test limiting** - `--limit N` for safe testing with large libraries
 - **Full pipeline support** - works with all existing processing features
 
 **Enhanced JSON Structure**
@@ -39,7 +39,7 @@ A comprehensive Python application that transfers Spotify playlists to YouTube M
 - **Automatic resume** - rerun the download and finished songs are skipped; progress is saved after every song
 - **One file per song** - different songs with the same title get the artist added to the filename
 - **Smart synchronization** - updates JSON state to match actual downloaded files
-- **One-command resume** - `tools/resume_download.sh` for complete automation
+- **One-command resume** - `spotyt run` continues where it stopped
 - **Safe operation** - automatic backups and dry-run modes for testing
 
 ## 🚀 Quick Start
@@ -51,17 +51,14 @@ pip install -e .        # installs the dependencies and the spotyt command
 
 Then add your Spotify credentials, see [Setup](#-setup--configuration).
 
-### Guided script
-
-Asks whether to continue an earlier run, and whether to create a YouTube playlist at the end.
+### The menu
 
 ```bash
-./start.sh "My Playlist Name"
-./start.sh "https://open.spotify.com/playlist/..."
-./start.sh 1                                # by its number in the list
-./start.sh                                  # shows your playlists first
-./start.sh --liked-songs --test-limit 10    # your 10 newest liked songs
+spotyt
 ```
+
+Asks what to do: run everything, continue an earlier run, do one step only, or create a YouTube playlist.
+You choose playlists and earlier runs from a list, or open any other JSON file.
 
 ### The `spotyt` command
 
@@ -113,7 +110,7 @@ and `spotyt.log.setup_logging("my_script")` turns on the usual messages.
 ```bash
 spotyt run "Playlist" --debug     # detailed messages
 spotyt run "Playlist" --quiet     # only warnings and errors
-./start.sh "Playlist" --debug
+spotyt menu --debug                # the menu with detailed messages
 ```
 
 All messages also go to `logs/spotyt.log`. Debug messages are only saved with `--debug`.
@@ -197,7 +194,7 @@ Everything is built on the `spotyt` library, and each part on top of it can be r
 
 - `spotyt/pipeline.py` - **`Pipeline`**: the four steps and the files they use
 - `spotyt/cli/main.py` - The `spotyt` command
-- `start.sh` - Asks questions and runs the `spotyt` command
+- `spotyt/cli/menu.py` - The menu, opened by `spotyt` without arguments
 
 ### Processing Pipeline
 1. **export** - Save the songs of a Spotify playlist as JSON
@@ -213,7 +210,6 @@ Everything is built on the `spotyt` library, and each part on top of it can be r
 - `spotyt/store.py` - The JSON file and the download state of each song
 - `spotyt/audio/` - Tags, artwork, song filenames and checks of MP3s on disk
 - `spotyt/config.py`, `spotyt/errors.py`, `spotyt/log.py` - Settings, errors and logging
-- `spotyt/cli/` - Command line. `python -m spotyt.cli.export` (`search`, `download`, `push`) run one step with your own file names, or with a menu
 - `tools/` - Helpers for checking and repairing earlier runs
 
 ### Enhanced JSON Structure
@@ -260,27 +256,15 @@ Export and process your complete Spotify liked songs library with automatic orga
 ### Features
 - **Complete Library Export** - Access all your liked songs via Spotify API
 - **Date-Based Organization** - Automatic folder creation: `liked_songs_DD-MM-YY/`
-- **Test Limiting** - Process subset of songs for testing: `--test-limit 10`
+- **Test Limiting** - Process subset of songs for testing: `--limit 10`
 - **Full Pipeline Support** - Works with all existing download and processing features
 - **Resume Capability** - Interrupted processing can be resumed from where it stopped
 
 ### Usage Examples
 
-**Shell Pipeline** (Recommended):
 ```bash
-# Test with first 10 liked songs
-./start.sh --liked-songs --test-limit 10
-
-# Process complete liked songs library
-./start.sh --liked-songs
-
-# With debug logging  
-./start.sh --liked-songs --test-limit 5 --debug
-```
-
-**Without questions**:
-```bash
-spotyt run --liked-songs --limit 20
+spotyt run --liked-songs --limit 10     # test with the 10 newest
+spotyt run --liked-songs                # the complete library
 ```
 
 **Output Structure**:
@@ -343,8 +327,8 @@ python tools/json_sync.py
 # Batch sync for automation (with exit codes)
 python tools/json_sync_batch.py out/enriched.json songs/ [--dry-run]
 
-# Complete automated resume: sync + download + verify
-tools/resume_download.sh out/enriched.json songs/ [threads]
+# Then download what's missing: choose "Continue an earlier run"
+spotyt
 ```
 
 **Resume System Features:**
@@ -370,7 +354,7 @@ This utility converts enriched JSON files to plain text lists of YouTube URLs, u
 #### **Common Use Cases**
 ```bash
 # Resume interrupted download
-tools/resume_download.sh out/playlist_enriched.json songs/ 3
+spotyt run "My Playlist"
 
 # Check what's missing without downloading
 python tools/json_sync_batch.py out/enriched.json songs/ --dry-run
@@ -411,11 +395,10 @@ python tools/json_sync.py  # Interactive mode with prompts
 - **Intelligent retry** - Failed tracks retried with smart delays to avoid repeated blocking
 
 **Resume Interrupted Downloads**:
-- **Easiest way** - run the same `./start.sh` command again and choose to resume, or add `--resume`
+- **Easiest way** - run the same `spotyt run` command again, or choose "Continue an earlier run" in the menu
 - **Refresh instead** - `--fresh` exports and searches again to pick up new songs; downloaded songs are still skipped
 - **Automatic detection** - Resume utilities detect missing/corrupted files
 - **Perfect synchronization** - JSON state updated to match actual files
-- **One-command resume** - `tools/resume_download.sh` handles everything automatically
 - Use resume utilities when downloads are interrupted or files are accidentally deleted
 
 **Liked songs authentication issues**:
@@ -430,7 +413,7 @@ python tools/json_sync.py  # Interactive mode with prompts
 tail -f logs/spotyt.log
 
 # Run with maximum debugging  
-./start.sh "My Playlist" --debug
+spotyt run "My Playlist" --debug
 
 # Check specific component
 spotyt download "My Playlist" --debug -t 1
@@ -443,7 +426,6 @@ spotyt download "My Playlist" --debug -t 1
 - ✅ **Centralized Logging System** - Thread-safe logging with configurable levels
 - ✅ **Enhanced Debug Capabilities** - Comprehensive troubleshooting information
 - ✅ **CLI Standardization** - Consistent `--debug` and `--quiet` flags across all scripts
-- ✅ **Pipeline Integration** - Shell script with debug mode support
 - ✅ **Anti-Bot Detection** - Optimized yt-dlp configuration with human-like behavior patterns
 
 ## 📊 Performance

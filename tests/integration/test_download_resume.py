@@ -11,10 +11,10 @@ import pytest
 from tests.support.data import entry, make_mp3
 from tests.support.modules import ROOT, load
 
-fetch, pool, store = load("fetch"), load("pool"), load("store")
+pool, store = load("pool"), load("store")
 songfiles = load("songfiles")
 
-pytestmark = [pytest.mark.usefixtures("logs", "web"), pytest.mark.slow]
+pytestmark = [pytest.mark.usefixtures("web"), pytest.mark.slow]
 
 
 @pytest.fixture(autouse=True)
@@ -171,53 +171,7 @@ def test_a_crashing_song_does_not_stop_threads(tmp_path, monkeypatch):
     assert pool.download_threaded([entry(1), entry(2)], str(tmp_path), 2)["failed"] == 2
 
 
-class TestCommand:
-    def main(self, monkeypatch, *argv):
-        monkeypatch.setattr("sys.argv", ["fetch", *map(str, argv)])
-        with pytest.raises(SystemExit) as stop:
-            fetch.main()
-        return stop.value.code
-
-    @pytest.fixture
-    def source(self, tmp_path):
-        path = tmp_path / "list.json"
-        path.write_text(json.dumps([entry(1), entry(2)]))
-        return path
-
-    @pytest.mark.parametrize("count", [0, 2])
-    def test_run(self, monkeypatch, source, ytdlp_command, capsys, count):
-        assert self.main(monkeypatch, "-i", source, "-o", "mp3", "-t", count, "-q") == 0
-        assert "Success: 2" in capsys.readouterr().out
-        assert self.main(monkeypatch, "-i", source, "-o", "mp3", "-t", count) == 0, "all skipped is a success"
-
-    def test_nothing_worked(self, monkeypatch, source, ytdlp_command):
-        ytdlp_command.plan({f"video00000{n}": {"error": "ERROR: x"} for n in (1, 2)})
-        assert self.main(monkeypatch, "-i", source, "-o", "mp3") == 1
-
-    @pytest.mark.parametrize("argv", [
-        ["-i", "missing.json", "-o", "x"], ["-i", "list.json", "-o", "/dev/null/x"], ["-i", "list.json"], ["-o", "x"],
-        ["-i", "list.json", "-o", "x", "-t", "9"],
-        ["-i", "empty.json", "-o", "x"]])
-    def test_bad_options(self, monkeypatch, source, tmp_path, argv):
-        (tmp_path / "empty.json").write_text("[]")
-        assert self.main(monkeypatch, *argv) == 1
-
-    def test_menu(self, source, ytdlp_command, answers, tmp_path):
-        (tmp_path / "bad.json").write_text("{")
-        answers("9", "1", "", "nope", "bad.json", "mp3", "1", str(source), "mp3", "x", "0", "2",
-                "2", str(source), "mp3", "0")
-        fetch.run_interactive_mode()
-        assert len(list((tmp_path / "mp3").glob("*.mp3"))) == 2
-
-    @pytest.mark.parametrize("error", [KeyboardInterrupt, RuntimeError])
-    def test_menu_errors(self, monkeypatch, error):
-        def fail():
-            raise error
-        monkeypatch.setattr(fetch, "run_interactive_mode", fail)
-        assert self.main(monkeypatch) == 1
-
-
-# Runs the real command in its own process, with artwork served locally
+# Runs Pipeline in its own process, with artwork served locally
 DRIVER = f"""
 import sys
 sys.path.insert(0, {str(ROOT)!r})
@@ -226,9 +180,10 @@ modules.add_import_paths()
 from tests.support.data import JPEG
 art = modules.load("artwork")
 art.embed_art_from_enriched = None
-fetch = modules.load("fetch")
 modules.load("worker").embed_art_from_enriched = lambda entry, path: art.embed_cover_art(path, JPEG)
-fetch.main()
+from spotyt import Pipeline
+pipeline = Pipeline(threads=int(sys.argv[3]))
+pipeline.download(pipeline.open_file(sys.argv[1], songs_folder=sys.argv[2]))
 """
 
 
@@ -237,7 +192,7 @@ def test_stopped_in_the_middle(run, tmp_path, how):
     count = 12
     run.ytdlp.plan({f"video{n:06d}": {"delay": 0.15} for n in range(1, count + 1)})
     run.write(*(entry(n) for n in range(1, count + 1)))
-    command = [sys.executable, "-c", DRIVER, "-i", str(run.json), "-o", str(run.songs), "-t", str(run.threads)]
+    command = [sys.executable, "-c", DRIVER, str(run.json), str(run.songs), str(run.threads)]
 
     process = subprocess.Popen(command, cwd=tmp_path, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                start_new_session=True)

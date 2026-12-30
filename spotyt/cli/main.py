@@ -1,10 +1,11 @@
-"""The spotyt command: every step of Pipeline from the command line."""
+"""The spotyt command: every step of Pipeline from the command line. Without arguments it opens the menu."""
 import argparse
 import os
 import shlex
 import sys
 
-from spotyt.cli.common import add_common_arguments, create_standard_parser, describe_error
+from spotyt.cli.common import describe_error, show_downloads, show_playlists, show_push
+from spotyt.cli.menu import run_menu
 from spotyt.config import DEFAULT_THREADS, MAX_THREADS
 from spotyt.log import get_logger, setup_logging
 from spotyt.pipeline import Pipeline
@@ -13,6 +14,7 @@ logger = get_logger("spotyt")
 
 EXAMPLES = """
 Examples:
+  spotyt                               # Menu that asks what to do
   spotyt list                          # Your playlists, with their numbers
   spotyt run "My Playlist"             # Export, search and download. Continues an earlier run
   spotyt run 12 --fresh                # Playlist number 12, with songs added since the last run
@@ -39,13 +41,15 @@ def positive(text):
 
 def build_parser():
     shared = argparse.ArgumentParser(add_help=False)
-    add_common_arguments(shared)
+    shared.add_argument("-q", "--quiet", action="store_true", help="Only show warnings and errors")
+    shared.add_argument("--debug", action="store_true", help="Show and save detailed messages")
     shared.add_argument("-o", "--output-dir", default=".", help="Folder for out/ and songs/ (default: the current folder)")
     threads = argparse.ArgumentParser(add_help=False)
     threads.add_argument("-t", "--threads", type=int, choices=range(MAX_THREADS + 1), default=DEFAULT_THREADS, metavar="N",
                          help=f"Songs handled at the same time, 0-{MAX_THREADS}. 0 means one by one (default: {DEFAULT_THREADS})")
 
-    parser = create_standard_parser("Move Spotify playlists to YouTube", EXAMPLES)
+    parser = argparse.ArgumentParser(prog="spotyt", description="Move Spotify playlists to YouTube", epilog=EXAMPLES,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True, metavar="command")
 
     def add(name, action, text, *parents):
@@ -53,6 +57,7 @@ def build_parser():
         command.set_defaults(action=action)
         return command
 
+    add("menu", open_menu, "Ask what to do. Also opens without a command", threads)
     add("list", list_playlists, "Show your playlists")
     add_playlist(add("export", export_songs, "Save the songs of a playlist"), liked_songs=True, limit=True)
     add_playlist(add("search", search_videos, "Find the YouTube videos of an exported playlist", threads))
@@ -78,9 +83,12 @@ def check_choice(parser, args):
 
 # What each command does. Returns False if it failed
 
+def open_menu(pipeline, args):
+    run_menu(pipeline)
+    return True
+
 def list_playlists(pipeline, args):
-    for number, playlist in enumerate(pipeline.playlists(), 1):
-        logger.info(f"{number}. {playlist['name']} ({playlist['tracks']} tracks)")
+    show_playlists(pipeline.playlists())
     return True
 
 def export_songs(pipeline, args):
@@ -97,10 +105,7 @@ def download_songs(pipeline, args):
     return show_downloads(playlist, pipeline.download(playlist))
 
 def push_playlist(pipeline, args):
-    result = pipeline.push(pipeline.load(args.playlist), args.privacy, title=args.title)
-    logger.info(f"Added: {result['added']}, failed: {result['failed']}, left out by the quota: {result['left']}")
-    logger.info(f"Playlist: {result['url']}")
-    return result["added"] > 0 and result["left"] == 0
+    return show_push(pipeline.push(pipeline.load(args.playlist), args.privacy, title=args.title))
 
 def run_steps(pipeline, args):
     if args.liked_songs:
@@ -109,22 +114,14 @@ def run_steps(pipeline, args):
 
 def show_status(pipeline, args):
     earlier = pipeline.earlier_liked_songs() if args.liked_songs else pipeline.earlier_run(args.playlist)
-    # start.sh reads these lines
     if earlier or not args.liked_songs:
         logger.info(f"Name: {earlier.name if earlier else pipeline.name_of(args.playlist)}")
     logger.info(f"Earlier run: {len(earlier.songs)} songs" if earlier else "Earlier run: none")
     return True
 
-def show_downloads(playlist, counts):
-    logger.info(f"Downloaded: {counts['success']}, already there or skipped: {counts['skipped']}, failed: {counts['failed']}")
-    if counts["metadata_failed"]:
-        logger.warning(f"Downloaded without tags: {counts['metadata_failed']}")
-    logger.info(f"Songs: {playlist.songs_folder}")
-    return counts["success"] > 0 or counts["skipped"] > 0
-
 def main():
     parser = build_parser()
-    args = parser.parse_args()
+    args = parser.parse_args(sys.argv[1:] or ["menu"])
     check_choice(parser, args)
     setup_logging("spotyt", level="DEBUG" if args.debug else "INFO", quiet=args.quiet)
     logger.debug(f"Arguments: {vars(args)}")

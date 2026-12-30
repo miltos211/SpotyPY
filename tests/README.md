@@ -14,7 +14,7 @@ whether Spotify or YouTube changed something: try a small real playlist for that
 | Folder | What it checks |
 | --- | --- |
 | `unit/` | One part at a time |
-| `integration/` | Whole steps: resume, Ctrl+C, `kill -9`, `start.sh`, and the full pipeline |
+| `integration/` | Whole steps: resume, Ctrl+C, `kill -9`, the menu, and the full pipeline |
 | `fitness/` | The architecture itself |
 | `support/` | Test data and fakes. `modules.py` says where each part lives: update it when files move |
 

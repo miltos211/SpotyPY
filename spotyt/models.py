@@ -17,10 +17,13 @@ class Playlist:
     name: used for the files, see clean_name()
     folder: contains out/ and songs/
     songs: one dictionary per song. After the search, each one has "spotify", "youtube" and "download_state"
+    custom_enriched_file, custom_songs_folder: used instead of the usual places, see Pipeline.open_file()
     """
     name: str
     folder: Path
     songs: list = field(default_factory=list, repr=False)
+    custom_enriched_file: Path | None = None
+    custom_songs_folder: Path | None = None
 
     @property
     def export_file(self):
@@ -31,11 +34,11 @@ class Playlist:
     @property
     def enriched_file(self):
         """The songs with their videos and download state"""
-        return self.folder / OUT_FOLDER / f"{self.name}-enriched.json"
+        return self.custom_enriched_file or self.folder / OUT_FOLDER / f"{self.name}-enriched.json"
 
     @property
     def songs_folder(self):
-        return self.folder / SONGS_FOLDER / self.name
+        return self.custom_songs_folder or self.folder / SONGS_FOLDER / self.name
 
     @property
     def is_searched(self):

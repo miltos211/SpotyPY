@@ -57,6 +57,16 @@ def test_playlist_id(text, expected):
     assert load("spotify_utils").extract_playlist_id(text) == expected
 
 
+LISTS = [{"name": "Rock Classics", "id": "a" * 22}, {"name": "Jazz", "id": "b" * 22}, {"name": "supercalifragilisticexpialidocious", "id": "x"}]
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("1", "a" * 22), ("2", "b" * 22), ("4", None), ("0", None), ("jazz", "b" * 22), (" ROCK ", "a" * 22), ("nothing", None),
+    ("c" * 22, "c" * 22), (f"https://open.spotify.com/playlist/{ID}", ID), ("supercalifragilisticexpialidocious", "x")])
+def test_find_playlist(text, expected):
+    assert playlists.find_playlist(text, LISTS) == expected
+
+
 GETTERS = {
     "playlist": (lambda sp, **kw: tracks.get_playlist_tracks(sp, ID, **kw), 100, spotify_item),
     "liked": (lambda sp, **kw: tracks.get_liked_songs(sp, **kw), 50, spotify_item),

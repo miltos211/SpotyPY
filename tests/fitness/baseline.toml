@@ -12,18 +12,12 @@
 "spotyt/audio/files.py::check_song_file" = 13
 "spotyt/audio/tagger.py::tag_from_enriched" = 26
 "spotyt/audio/tagger.py::tag_mp3" = 51
-"spotyt/cli/download.py::main" = 11
 "spotyt/download/ytdlp.py::search_youtube_for_lyrics" = 15
 "tools/json_sync.py::sync_json_with_mp3s" = 12
 
 [library_prints]
-"spotyt/log.py" = 1
 
 [script_prints]
-"spotyt/cli/download.py" = 18
-"spotyt/cli/export.py" = 7
-"spotyt/cli/push.py" = 10
-"spotyt/cli/search.py" = 21
 "tools/json_cleaner.py" = 3
 "tools/json_sync.py" = 26
 "tools/json_sync_batch.py" = 14
@@ -39,11 +33,6 @@
 "tools/json_sync_batch.py" = 1
 
 [duplicate_functions]
-"parse_arguments" = 4
-"print_menu" = 3
-"prompt_thread_count" = 2
-"run_cli_mode" = 4
-"run_interactive_mode" = 4
 
 [unused_modules]
 

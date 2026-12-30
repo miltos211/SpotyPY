@@ -162,6 +162,31 @@ class Pipeline:
         result.songs = load_tracks(str(result.export_file))
         return result
 
+    def earlier_files(self, searched=True):
+        """The JSON files in out/ for open_file(), newest first. searched: with videos, otherwise as exported"""
+        out = self.folder / OUT_FOLDER
+        files = [file for pattern in ("*.json", "liked_songs_*/liked_songs_*.json") for file in out.glob(pattern)
+                 if file.stem.endswith("-enriched") == searched]
+        return sorted(files, key=lambda file: file.stat().st_mtime, reverse=True)
+
+    def open_file(self, path, songs_folder=None):
+        """
+        A playlist from any JSON file of the export or the search. The search saves its result next to it.
+        songs_folder: where its MP3s are or should go. Default: the usual place
+        """
+        path = Path(path).expanduser().resolve()
+        songs = load_tracks(str(path))
+        if not (isinstance(songs, list) and songs and all(isinstance(song, dict) and song.keys() & {"spotify", "name"} for song in songs)):
+            raise FileError(f"No songs in {path}")
+        result = Playlist(path.stem.removesuffix("-enriched"), self.folder, songs)
+        if result.is_searched:
+            result.custom_enriched_file = path
+        elif path != result.export_file:
+            result.custom_enriched_file = path.with_name(f"{result.name}-enriched.json")
+        if songs_folder:
+            result.custom_songs_folder = Path(songs_folder).expanduser().resolve()
+        return result
+
     def _load_enriched(self, name):
         """Returns None if there is no usable earlier run"""
         result = Playlist(name, self.folder)

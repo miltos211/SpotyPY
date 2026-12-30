@@ -2,7 +2,6 @@
 Keeps every test away from the real accounts, network, songs/ and out/.
 """
 import json
-import logging
 import os
 import socket
 import stat
@@ -50,32 +49,6 @@ def sandbox(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     yield
     modules.load("log").reset_logging()
-
-
-class LogRecorder(logging.Handler):
-    def __init__(self):
-        super().__init__(logging.DEBUG)
-        self.records = []
-
-    def emit(self, record):
-        self.records.append(record)
-
-    def text(self, level=logging.DEBUG):
-        return "\n".join(r.getMessage() for r in self.records if r.levelno >= level)
-
-
-@pytest.fixture
-def logs(monkeypatch):
-    """Gives the four scripts a real LoggerAdapter, like main() does, and records messages"""
-    recorder = LogRecorder()
-    backend = modules.load("log").get_logger("tests.scripts")
-    backend.handlers[:] = [recorder]
-    backend.propagate = False
-    backend.setLevel(logging.DEBUG)
-    adapter = modules.load("log").LoggerAdapter("tests.scripts")
-    for role in modules.SCRIPTS:
-        monkeypatch.setattr(modules.load(role), "logger", adapter)
-    return recorder
 
 
 @pytest.fixture

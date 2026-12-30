@@ -1,5 +1,4 @@
 """Finding a YouTube Music match for each Spotify track."""
-import json
 from types import SimpleNamespace
 
 import pytest
@@ -7,8 +6,7 @@ import pytest
 from tests.support.data import FRESH_STATE, track
 from tests.support.modules import load
 
-matching, music, search, errors = load("matching"), load("music"), load("search"), load("errors")
-pytestmark = pytest.mark.usefixtures("logs")
+matching, music, errors = load("matching"), load("music"), load("errors")
 
 
 @pytest.fixture(autouse=True)
@@ -158,84 +156,6 @@ def test_one_bad_track_does_not_stop_sequential():
     result = ENRICHERS["sequential"]([track(1), track(2)], yt)
     assert [bool(r["youtube"]) for r in result] == [False, True]
     assert result[0]["download_state"] == FRESH_STATE
-
-
-def cli(monkeypatch, *argv):
-    monkeypatch.setattr("sys.argv", ["search", *map(str, argv)])
-    return search.parse_arguments()
-
-
-class TestCommand:
-    @pytest.fixture
-    def source(self, tmp_path):
-        path = tmp_path / "list.json"
-        path.write_text(json.dumps([track(1), track(2, name="Ζ")]))
-        return path
-
-    @pytest.fixture(autouse=True)
-    def fake_music(self, monkeypatch):
-        monkeypatch.setattr(search, "connect_youtube_music", lambda: FakeMusic([hit()]))
-
-    @pytest.mark.parametrize("threads", [0, 3])
-    def test_writes_enriched_json(self, monkeypatch, source, tmp_path, capsys, threads):
-        target = tmp_path / "new" / "result.json"
-        assert search.run_cli_mode(cli(monkeypatch, "-i", source, "-o", target, "-t", threads)) is True
-        written = json.loads(target.read_text(encoding="utf-8"))
-        assert [set(e) for e in written] == [{"spotify", "youtube", "download_state"}] * 2
-        assert "Found YouTube matches: 2" in capsys.readouterr().out
-
-    def test_default_output(self, monkeypatch, source, tmp_path):
-        assert search.run_cli_mode(cli(monkeypatch, "-i", source))
-        assert (tmp_path / "enriched_output.json").exists()
-
-    @pytest.mark.parametrize("content", [None, "[]", "{broken"])
-    def test_bad_input(self, monkeypatch, tmp_path, content):
-        path = tmp_path / "bad.json"
-        if content is not None:
-            path.write_text(content)
-        assert search.run_cli_mode(cli(monkeypatch, "-i", path)) is False
-
-    @pytest.mark.parametrize("extra", [["-t", "9"], ["-t", "-1"], ["-o", "/dev/null/x.json"]])
-    def test_bad_options(self, monkeypatch, source, extra):
-        assert search.run_cli_mode(cli(monkeypatch, "-i", source, *extra)) is False
-
-    def test_output_is_a_folder(self, monkeypatch, source, tmp_path):
-        assert search.run_cli_mode(cli(monkeypatch, "-i", source, "-o", tmp_path)) is False
-
-    def test_no_login(self, monkeypatch, source):
-        monkeypatch.setattr(search, "connect_youtube_music", lambda: (_ for _ in ()).throw(errors.YouTubeError("x")))
-        assert search.run_cli_mode(cli(monkeypatch, "-i", source)) is False
-
-    @pytest.mark.parametrize("choice", [["1", "2"], ["2"]])
-    def test_menu(self, source, tmp_path, answers, choice):
-        method, *threads = choice
-        answers("9", method, "missing.json", method, str(source), *threads, "n")
-        search.run_interactive_mode()
-        assert len(json.loads((tmp_path / "enriched_output.json").read_text())) == 2
-
-    def test_menu_exit_and_bad_files(self, tmp_path, answers):
-        (tmp_path / "bad.json").write_text("{")
-        (tmp_path / "empty.json").write_text("[]")
-        answers("1", "bad.json", "1", "empty.json", "0")
-        search.run_interactive_mode()
-
-    def test_thread_prompt(self, answers):
-        answers("0", "9", "x", "4")
-        assert search.prompt_thread_count() == 4
-        answers("")
-        assert search.prompt_thread_count() == 3
-
-    @pytest.mark.parametrize("result, code", [(True, 0), (False, 1), (KeyboardInterrupt, 1), (RuntimeError, 1)])
-    def test_exit_code(self, monkeypatch, result, code):
-        def run(args):
-            if isinstance(result, bool):
-                return result
-            raise result
-        monkeypatch.setattr(search, "run_cli_mode", run)
-        monkeypatch.setattr("sys.argv", ["search", "-i", "x", "-q"])
-        with pytest.raises(SystemExit) as stop:
-            search.main()
-        assert stop.value.code == code
 
 
 class TestConnection:

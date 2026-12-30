@@ -8,7 +8,6 @@ from tests.support.data import FRESH_STATE, entry, make_mp3
 from tests.support.modules import load
 
 pool, store, worker = load("pool"), load("store"), load("worker")
-pytestmark = pytest.mark.usefixtures("logs")
 
 FileError = load("errors").FileError
 DATE = r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d"
@@ -228,3 +227,18 @@ class TestTagging:
         web.cover()
         monkeypatch.setattr(worker, step, lambda e, path: 1 / 0)
         assert worker.add_tags_and_artwork(str(song), entry(1)) == "failed"
+
+
+def test_ctrl_c_just_after_yt_dlp_was_stopped(monkeypatch, tmp_path):
+    """Both get the signal, in any order. That is not a failed attempt"""
+    from threading import Timer
+    worker, pool = load("worker"), load("pool")
+    song = entry(1)
+    context = pool.create_shared_context([song], 2)
+
+    def stopped(*args):
+        Timer(0.2, context["cancelled"].set).start()
+        return {"status": 500, "error": "killed"}
+    monkeypatch.setattr(worker, "_run_download", stopped)
+    assert worker.download_song((1, song, 1, str(tmp_path), context)) == "cancelled"
+    assert song["download_state"]["failure_count"] == 0

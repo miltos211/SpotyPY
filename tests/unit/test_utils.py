@@ -1,4 +1,4 @@
-"""Paths, command-line helpers and logging."""
+"""Settings and logging."""
 import logging
 import os
 
@@ -6,61 +6,7 @@ import pytest
 
 from tests.support.modules import load
 
-paths, cli, log = load("paths"), load("cli"), load("log")
-
-
-class TestPaths:
-    def test_resolve(self, tmp_path, monkeypatch):
-        monkeypatch.setenv("HOME", str(tmp_path))
-        assert paths.resolve_path("~/x") == tmp_path / "x"
-        assert paths.resolve_path("a/../b") == (tmp_path / "b").resolve()
-        assert paths.resolve_path("") is None and paths.resolve_path("bad\0path", must_exist=True) is None
-        assert paths.resolve_path("missing", must_exist=True) is None
-        assert paths.resolve_path("new/dir/file", create_parent=True) and (tmp_path / "new" / "dir").is_dir()
-
-    def test_input_file(self, tmp_path):
-        good = tmp_path / "x.JSON"
-        good.write_text("{}")
-        (tmp_path / "bin.json").write_bytes(b"\xff\xfe\xff")
-        assert paths.validate_input_file(good, [".json"]) == (True, good.resolve(), "")
-        for bad, reason in [("", "empty"), ("no", "not found"), (tmp_path, "not a file"), ("bin.json", "Cannot read")]:
-            valid, path, error = paths.validate_input_file(bad)
-            assert (valid, path) == (False, None) and reason in error
-        assert "extensions" in paths.validate_input_file(good, [".txt"])[2]
-
-    def test_output_file(self, tmp_path):
-        assert paths.validate_output_file("new/x.json")[0] and (tmp_path / "new").is_dir()
-        assert list((tmp_path / "new").iterdir()) == [], "the write check must clean up"
-        assert not paths.validate_output_file("")[0] and not paths.validate_output_file("/dev/null/x")[0]
-
-    def test_directory(self, tmp_path):
-        assert paths.validate_directory("d")[0] and (tmp_path / "d").is_dir()
-        (tmp_path / "file").touch()
-        for args in [("",), ("file",), ("gone", True, True), ("/dev/null/x",)]:
-            assert not paths.validate_directory(*args)[0]
-
-    @pytest.mark.skipif(os.geteuid() == 0, reason="root can write anywhere")
-    def test_read_only_folder(self, tmp_path):
-        locked = tmp_path / "locked"
-        locked.mkdir()
-        locked.chmod(0o500)
-        assert not paths.validate_directory(locked)[0]
-        assert not paths.validate_output_file(locked / "x")[0]
-        assert not paths.validate_output_file(locked / "sub" / "x")[0]
-        locked.chmod(0o700)
-
-class TestCli:
-    @pytest.mark.parametrize("kind, options", [
-        ("general", set()), ("input", {"input"}), ("output", {"output"}), ("threaded", {"threads"}),
-        ("io", {"input", "output", "threads"})])
-    def test_common_arguments(self, kind, options):
-        parser = cli.create_standard_parser("d", "e")
-        cli.add_common_arguments(parser, kind)
-        assert set(vars(parser.parse_args([]))) == options | {"quiet", "debug"}
-
-    @pytest.mark.parametrize("count, valid", [(-1, False), (0, True), (8, True), (9, False)])
-    def test_thread_count(self, count, valid):
-        assert cli.validate_thread_count(count)[0] is valid
+log = load("log")
 
 
 class TestConfig:
@@ -120,24 +66,6 @@ class TestLogging:
         log.setup_logging("main", "DEBUG", True)
         assert log.get_logger("brand-new").getEffectiveLevel() == logging.DEBUG
         assert log.get_logger().name == "spotyt.test_utils"
-
-    def test_adapter(self, capsys):
-        adapter = log.create_logger("adapter")
-        adapter.success("done"), adapter.progress(1, 2), adapter.progress(1, 2, "x")
-        adapter.debug_log("w", "warn"), adapter.debug_log("i", "?"), log.thread_safe_print("p")
-        assert capsys.readouterr().out.splitlines() == [
-            "[INFO] ✓ done", "[INFO] Progress: 1/2", "[INFO] [1/2] x", "[WARNING] w", "[INFO] i", "p"]
-
-    def test_adapter_accepts_exc_info(self):
-        log.create_logger("adapter").debug("x", exc_info=True)
-
-    def test_adapter_exception_has_a_stack_trace(self, capsys):
-        adapter = log.create_logger("adapter")
-        try:
-            1 / 0
-        except ZeroDivisionError:
-            adapter.exception("broke")
-        assert "[ERROR] broke\nTraceback" in capsys.readouterr().out
 
     def test_thread_id(self, tmp_path):
         from threading import Thread

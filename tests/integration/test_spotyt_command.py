@@ -87,7 +87,7 @@ def test_status(run, tmp_path):
 
 
 @pytest.mark.parametrize("argv, message", [
-    ([], "required"), (["run"], "either"), (["run", "jazz", "--liked-songs"], "either"), (["export"], "either"),
+    (["--debug"], "required"), (["run"], "either"), (["run", "jazz", "--liked-songs"], "either"), (["export"], "either"),
     (["run", "jazz", "--limit", "2"], "--limit only"), (["run", "--liked-songs", "--limit", "0"], "1 or more"),
     (["run", "jazz", "-t", "9"], "--threads"), (["search"], "playlist"), (["push", "jazz", "-p", "secret"], "privacy"), (["nothing"], "invalid")])
 def test_wrong_arguments(run, tmp_path, argv, message):
@@ -129,8 +129,8 @@ def test_help_from_another_folder(tmp_path):
     assert result.returncode == 0 and "--fresh" in result.stdout and files(tmp_path) == []
 
 
-def test_files_of_start_sh(run, tmp_path, ytdlp_command):
-    """So that this command continues runs of start.sh"""
+def test_files_of_earlier_versions(run, tmp_path, ytdlp_command):
+    """So that runs of start.sh continue"""
     run("run", "Rock / Classics?")
     assert files(tmp_path / "out") == ["Rock_Classics-enriched.json", "Rock_Classics.json"]
     states = [s["download_state"]["status"] for s in json.loads((tmp_path / "out/Rock_Classics-enriched.json").read_text())]

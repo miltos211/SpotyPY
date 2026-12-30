@@ -11,11 +11,6 @@ ROOT = Path(__file__).resolve().parents[2]
 IMPORT_PATHS = [ROOT]
 
 MODULES = {
-    # Pipeline steps
-    "exporter": "spotyt.cli.export",
-    "search": "spotyt.cli.search",
-    "fetch": "spotyt.cli.download",
-    "push": "spotyt.cli.push",
     # Library
     "pipeline": "spotyt.pipeline",
     "models": "spotyt.models",
@@ -36,8 +31,8 @@ MODULES = {
     "tagger": "spotyt.audio.tagger",
     "artwork": "spotyt.audio.artwork",
     "songfiles": "spotyt.audio.files",
-    "paths": "spotyt.cli.paths",
     "cli": "spotyt.cli.common",
+    "menu": "spotyt.cli.menu",
     "command": "spotyt.cli.main",
     "log": "spotyt.log",
     "config": "spotyt.config",
@@ -48,9 +43,6 @@ MODULES = {
     "json_cleaner": "tools.json_cleaner",
 }
 
-# Commands for one step with your own file names
-SCRIPTS = ["exporter", "search", "fetch", "push"]
-START_SH = ROOT / "start.sh"
 TOOLS = ROOT / "tools"
 
 
