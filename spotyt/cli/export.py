@@ -22,7 +22,7 @@ def print_menu():
 
 def parse_arguments():
     """Parse command line arguments"""
-    epilog = COMMON_EPILOGS["exporter"].format(script="spoty_exporter_MK1.py")
+    epilog = COMMON_EPILOGS["exporter"].format(script="python -m spotyt.cli.export")
     parser = create_standard_parser(
         description='Export Spotify playlists to JSON format',
         epilog=epilog

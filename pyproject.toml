@@ -31,7 +31,7 @@ markers = [
 [tool.coverage.run]
 branch = true
 source = ["."]
-omit = ["tests/*", "old_scripts/*", ".venv/*", "venv.bak/*", "dashboard.py"]
+omit = ["tests/*", "old_scripts/*", ".venv/*", "venv.bak/*"]
 
 [tool.coverage.report]
 fail_under = 94

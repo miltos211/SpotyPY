@@ -12,36 +12,41 @@ import time
 import pytest
 
 from tests.conftest import write_executable
-from tests.support.modules import OLD_TOOLS, SCRIPTS, START_SH, TOOLS
+from tests.support.modules import MODULES, ROOT, START_SH, TOOLS
 
 pytestmark = pytest.mark.slow
 
-STEP_OF = {path.name: step for step, path in SCRIPTS.items()}
-
-# Acts as `python`: real for -c, otherwise logs the call and writes what the step would write
+# Acts as `python`: real for -c and for the status of a playlist, otherwise logs the call and writes what the step would write
 FAKE_PYTHON = f"""
 import json, os, sys, time
 args = sys.argv[1:]
 if args[0] == "-c":
-    if "import spotipy" in args[1]:
-        sys.exit(int(os.environ.get("NO_PACKAGES", 0)))
-    os.execv(sys.executable, [sys.executable, *args])
-step = {STEP_OF!r}.get(os.path.basename(args[0]), os.path.basename(args[0]))
+    sys.exit(int(os.environ.get("NO_PACKAGES", 0)))
+if args[0] == "-m":
+    args = args[1:]
+step, args = os.path.basename(args[0]), args[1:]
+if step == {MODULES["command"]!r}:
+    step, args = args[0], args[1:]
+if step == "status" and args[0] == "1":
+    print("[INFO] Successfully fetched 2 playlists\\n[INFO] Name: " + os.environ.get("NAME", "Rock_Classics") + "\\n[INFO] Earlier run: none")
+    sys.exit()
+if step == "status" and os.environ.get("FAIL") != "status":
+    os.environ["PYTHONPATH"] = {str(ROOT)!r}
+    os.execv(sys.executable, [sys.executable, "-m", {MODULES["command"]!r}, "status", *args])
 with open("steps.log", "a") as f:
-    f.write(json.dumps([step, *args[1:]]) + "\\n")
+    f.write(json.dumps([step, *args]) + "\\n")
 if step == os.environ.get("FAIL"):
+    print("[ERROR] It failed")
     sys.exit(1)
-target = args[args.index("-o") + 1] if "-o" in args else None
-if "--liked-songs" in args:
-    name = time.strftime("liked_songs_%d-%m-%y")
-    target = f"out/{{name}}/{{name}}.json"
-    os.makedirs(os.path.dirname(target), exist_ok=True)
-if step == "exporter" and "-l" in args and "--quiet" not in args:
-    print("[INFO] Listing 2 playlists\\n[INFO] 1. Rock Classics (3 tracks)\\n[INFO] 2. Jazz (4 tracks)")
-elif step in ("exporter", "search") and target:
-    json.dump([{{}}, {{}}], open(target, "w"))
-elif step == "fetch":
-    open(os.path.join(target, "a.mp3"), "w").close()
+if step == "list":
+    print("[INFO] 1. Rock Classics (3 tracks)\\n[INFO] 2. Jazz (4 tracks)")
+if step == "run":
+    name = time.strftime("liked_songs_%d-%m-%y") if "--liked-songs" in args else os.environ.get("NAME", "Mix")
+    os.makedirs("out", exist_ok=True)
+    os.makedirs("songs/" + name, exist_ok=True)
+    open("songs/" + name + "/a.mp3", "w").close()
+    if "--fresh" in args:
+        json.dump([{{"spotify": {{}}}}], open("out/" + name + "-enriched.json", "w"))
 sys.exit(json.loads(os.environ.get("EXIT_CODES", "{{}}")).get(step, 0))
 """
 
@@ -68,15 +73,11 @@ def shell(tmp_path, tmp_path_factory, monkeypatch):
             self.calls = lines
             return [line[0] for line in lines]
 
-        def earlier_run(self, name, content='[{"a": 1}]'):
+        def earlier_run(self, name, content='[{"spotify": {}}]'):
             (tmp_path / "out").mkdir(exist_ok=True)
             path = tmp_path / "out" / f"{name}-enriched.json"
             path.write_text(content)
             return path
-
-        def option(self, step, flag):
-            call = next(c for c in self.calls if c[0] == step)
-            return call[call.index(flag) + 1]
 
         def terminal(self, *args, reply):
             """Runs with a real terminal and answers the prompts"""
@@ -103,38 +104,41 @@ def shell(tmp_path, tmp_path_factory, monkeypatch):
     return Shell()
 
 
-ALL = ["exporter", "search", "fetch"]
-
-
-def test_full_run(shell):
-    assert shell.run("My List: Best?") == ALL
+def test_full_run(shell, monkeypatch):
+    monkeypatch.setenv("NAME", "My_List_Best")
+    shell.run("My List: Best?")
+    assert shell.calls == [["run", "My List: Best?", "--fresh"]]
     assert shell.result.returncode == 0, shell.result.stderr
-    assert shell.option("exporter", "-p") == "My List: Best?"
-    assert shell.option("search", "-i") == shell.option("exporter", "-o")
-    assert shell.option("fetch", "-i") == shell.option("search", "-o") == "out/My_List_Best-enriched.json"
-    assert shell.option("fetch", "-o") == "songs/My_List_Best"
+    assert "out/My_List_Best-enriched.json" in shell.result.stdout and "songs/My_List_Best\n" in shell.result.stdout
     assert "Pipeline completed successfully" in shell.result.stdout
     assert re.search(r"Total songs downloaded:\s+1", shell.result.stdout)
 
 
 def test_youtube_playlist_is_opt_in(shell):
-    assert shell.run("Mix", stdin="y") == ALL + ["push"]
-    assert (shell.option("push", "-t"), shell.option("push", "-p")) == ("Mix", "private")
+    shell.run("Mix", stdin="y")
+    assert shell.calls == [["run", "Mix", "--fresh"], ["push", "Mix"]]
 
 
-@pytest.mark.parametrize("flag", [[], ["--debug"]])
-def test_log_flag(shell, flag):
-    """Normal progress by default, so never --quiet"""
-    shell.run(*flag, "Mix")
-    assert len(shell.calls) == 3
-    assert all([a for a in call if a in ("--debug", "--quiet")] == flag for call in shell.calls)
+@pytest.mark.parametrize("name, playlist", [("Rock_Classics", "Rock_Classics"), ("3", "1")])
+def test_number(shell, monkeypatch, name, playlist):
+    """After the download the number may mean another playlist. A name that is a number itself would be misread"""
+    monkeypatch.setenv("NAME", name)
+    shell.run("1", stdin="y")
+    assert shell.calls == [["run", "1", "--fresh"], ["push", playlist]]
+    assert f"songs/{name}\n" in shell.result.stdout
 
 
-@pytest.mark.parametrize("step", ALL)
-def test_failed_step_stops_the_run(shell, monkeypatch, step):
+def test_debug(shell):
+    shell.run("--debug", "Mix", stdin="y")
+    assert [call[-1] for call in shell.calls] == ["--debug"] * 2
+
+
+@pytest.mark.parametrize("step, steps", [("status", ["status"]), ("run", ["run"])])
+def test_failed_step_stops_the_run(shell, monkeypatch, step, steps):
     monkeypatch.setenv("FAIL", step)
-    assert shell.run("Mix") == ALL[:ALL.index(step) + 1]
+    assert shell.run("Mix", stdin="y") == steps
     assert shell.result.returncode != 0 and "completed successfully" not in shell.result.stdout
+    assert "It failed" in shell.result.stdout
 
 
 def test_failed_push_is_only_a_warning(shell, monkeypatch):
@@ -149,77 +153,65 @@ def test_missing_packages(shell, monkeypatch):
     assert shell.run("Mix") == [] and "Required packages" in shell.result.stdout
 
 
-@pytest.mark.parametrize("url", ["https://open.spotify.com/playlist/AbC123?si=x", "https://open.spotify.com/playlist/AbC123/"])
-def test_url_always_gives_the_same_folder(shell, url):
-    shell.run(url)
-    assert shell.option("fetch", "-o") == "songs/playlist_AbC123"
-
-
-def test_index_uses_the_playlist_name(shell):
-    shell.run("1")
-    assert shell.option("fetch", "-o") == "songs/Rock_Classics"
-
-
 def test_no_arguments_shows_playlists(shell):
     shell.run(stdin="Mix\nn")
-    assert "Rock Classics" in shell.result.stdout
+    assert shell.calls == [["list"], ["run", "Mix", "--fresh"]] and "Rock Classics" in shell.result.stdout
 
 
 class TestResume:
     def test_resume(self, shell):
         shell.earlier_run("Mix")
-        assert shell.run("Mix", "--resume") == ["fetch"]
-        assert shell.option("fetch", "-i") == "out/Mix-enriched.json"
+        shell.run("Mix", "--resume")
+        assert shell.calls == [["run", "Mix"]] and "(1 songs)" in shell.result.stdout
 
-    def test_fresh(self, shell):
+    @pytest.mark.parametrize("flags", [["--fresh"], []], ids=["fresh", "no terminal"])
+    def test_fresh(self, shell, flags):
         shell.earlier_run("Mix")
-        assert shell.run("Mix", "--fresh") == ALL
-
-    def test_no_terminal_means_fresh(self, shell):
-        shell.earlier_run("Mix")
-        assert shell.run("Mix") == ALL
+        shell.run("Mix", *flags)
+        assert shell.calls == [["run", "Mix", "--fresh"]]
 
     @pytest.mark.parametrize("content", [None, "{broken"])
     def test_nothing_to_resume(self, shell, content):
         if content:
             shell.earlier_run("Mix", content)
-        assert shell.run("Mix", "--resume") == ALL
-        assert "No earlier run" in shell.result.stdout
+        shell.run("Mix", "--resume")
+        assert shell.calls == [["run", "Mix", "--fresh"]] and "No earlier run" in shell.result.stdout
 
-    @pytest.mark.parametrize("reply, steps", [("y", ["fetch"]), ("\n", ["fetch"]), ("n", ALL)])
-    def test_question(self, shell, reply, steps):
+    @pytest.mark.parametrize("reply, flags", [("y", []), ("\n", []), ("n", ["--fresh"])])
+    def test_question(self, shell, reply, flags):
         shell.earlier_run("Mix")
-        assert shell.terminal("Mix", reply=[(r"Resume it\?.*: $", reply), (r"YouTube playlist\?.*: $", "n")]) == steps
+        shell.terminal("Mix", reply=[(r"Resume it\?.*: $", reply), (r"YouTube playlist\?.*: $", "n")])
+        assert shell.calls == [["run", "Mix", *flags]]
 
 
 class TestLikedSongs:
     def test_full_run(self, shell):
-        assert shell.run("--liked-songs", "--test-limit", "5") == ALL
-        assert shell.option("exporter", "--test-limit") == "5"
-        assert re.fullmatch(r"songs/liked_songs_\d\d-\d\d-\d\d", shell.option("fetch", "-o"))
+        shell.run("--liked-songs", "--test-limit", "5", stdin="y")
+        (run, push) = shell.calls
+        assert run == ["run", "--liked-songs", "--limit", "5", "--fresh"]
+        assert push[0] == "push" and re.fullmatch(r"liked_songs_\d\d-\d\d-\d\d", push[1])
 
     def test_resumes_the_newest_run(self, shell):
         old, new = shell.earlier_run("liked_songs_31-01-25"), shell.earlier_run("liked_songs_02-02-25")
         os.utime(old, (1, 1))
-        assert shell.run("--liked-songs", "--resume") == ["fetch"]
-        assert shell.option("fetch", "-o") == "songs/liked_songs_02-02-25"
+        shell.run("--liked-songs", "--resume", stdin="y")
+        assert shell.calls == [["run", "--liked-songs"], ["push", "liked_songs_02-02-25"]]
         assert new.exists()
 
     def test_test_limit_never_resumes(self, shell):
         shell.earlier_run("liked_songs_01-01-25")
-        assert shell.run("--liked-songs", "--test-limit", "2", "--resume") == ALL
+        shell.run("--liked-songs", "--test-limit", "2", "--resume")
+        assert shell.calls == [["run", "--liked-songs", "--limit", "2", "--fresh"]]
 
 
-@pytest.mark.parametrize("folder", [TOOLS, OLD_TOOLS], ids=["tools", "old place"], scope="class")
 class TestResumeScript:
     def run(self, shell, monkeypatch, codes, *args):
         monkeypatch.setenv("EXIT_CODES", json.dumps(codes))
-        result = subprocess.run([self.folder / "resume_download.sh", *args], capture_output=True, text=True)
+        result = subprocess.run([TOOLS / "resume_download.sh", *args], capture_output=True, text=True)
         return result.returncode, shell.steps()
 
     @pytest.fixture(autouse=True)
-    def files(self, tmp_path, folder):
-        self.folder = folder
+    def files(self, tmp_path):
         (tmp_path / "x.json").write_text("[]")
         (tmp_path / "songs").mkdir()
 
@@ -229,8 +221,8 @@ class TestResumeScript:
         if sync_code == 2:
             assert (code, steps) == (1, ["json_sync_batch.py"])
         else:
-            assert (code, steps) == (sync_code, ["json_sync_batch.py", "fetch", "json_sync_batch.py"])
-            assert shell.option("fetch", "-t") == "2" and "--dry-run" in shell.calls[-1]
+            assert (code, steps) == (sync_code, ["json_sync_batch.py", MODULES["fetch"], "json_sync_batch.py"])
+            assert shell.calls[1][-2:] == ["-t", "2"] and "--dry-run" in shell.calls[-1]
 
     @pytest.mark.parametrize("args", [[], ["x.json"], ["nope.json", "songs"], ["x.json", "nope"]])
     def test_bad_arguments(self, shell, monkeypatch, args):

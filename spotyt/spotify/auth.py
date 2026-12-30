@@ -2,7 +2,7 @@
 import spotipy
 from spotipy.oauth2 import SpotifyOAuth, SpotifyOauthError
 
-from spotyt.config import load_env
+from spotyt.config import SPOTIFY_LOGIN, load_env
 from spotyt.errors import LoginError
 from spotyt.log import get_logger
 
@@ -27,7 +27,7 @@ def connect_spotify():
     logger.debug("Initializing Spotify authentication")
     load_env()
     try:
-        login = SpotifyOAuth(scope=SCOPE)
+        login = SpotifyOAuth(scope=SCOPE, cache_path=str(SPOTIFY_LOGIN))
         _check_saved_login(login)
         sp = spotipy.Spotify(auth_manager=login)
         logger.info("Spotify authentication successful")

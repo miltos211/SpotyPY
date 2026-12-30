@@ -46,6 +46,7 @@ def sandbox(tmp_path, monkeypatch):
     monkeypatch.setattr(socket, "create_connection", blocked)
     monkeypatch.setattr(socket, "getaddrinfo", blocked)
     monkeypatch.setattr(modules.load("config"), "ENV_FILE", tmp_path / ".env")
+    monkeypatch.setattr(modules.load("spotify_auth"), "SPOTIFY_LOGIN", tmp_path / ".cache")
     monkeypatch.chdir(tmp_path)
     yield
     modules.load("log").reset_logging()

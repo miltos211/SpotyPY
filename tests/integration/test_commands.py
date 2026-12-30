@@ -6,7 +6,7 @@ import sys
 import pytest
 
 from tests.support.data import entry, make_mp3, spotify_item
-from tests.support.modules import OLD_TOOLS, SCRIPTS, TOOLS, load
+from tests.support.modules import MODULES, ROOT, SCRIPTS, TOOLS, load
 from tests.unit.test_push import FakeYouTube
 from tests.unit.test_search import FakeMusic, hit
 from tests.unit.test_spotify import ID, FakeSpotify
@@ -14,20 +14,19 @@ from tests.unit.test_spotify import ID, FakeSpotify
 pytestmark = pytest.mark.slow
 
 
-@pytest.mark.parametrize("script", SCRIPTS.values(), ids=SCRIPTS)
-def test_help_from_another_folder(script):
-    result = subprocess.run([sys.executable, script, "--help"], capture_output=True, text=True)
+@pytest.mark.parametrize("script", SCRIPTS)
+def test_help(script):
+    result = subprocess.run([sys.executable, "-m", MODULES[script], "--help"], cwd=ROOT, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
-    assert "--debug" in result.stdout and script.name in result.stdout
+    assert "--debug" in result.stdout and MODULES[script] in result.stdout
 
 
-@pytest.mark.parametrize("folder", [TOOLS, OLD_TOOLS], ids=["tools", "old place"])
-def test_tools_from_another_folder(tmp_path, folder):
+def test_tools_from_another_folder(tmp_path):
     (tmp_path / "x.json").write_text(json.dumps([entry(1)]))
     (tmp_path / "songs").mkdir()
 
     def run(tool, *args, stdin=""):
-        result = subprocess.run([sys.executable, folder / tool, *args], input=stdin, capture_output=True, text=True)
+        result = subprocess.run([sys.executable, TOOLS / tool, *args], input=stdin, capture_output=True, text=True)
         assert result.stderr == ""
         return result
 

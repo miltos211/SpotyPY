@@ -76,6 +76,16 @@ def test_liked_songs(run, tmp_path):
     assert "Downloaded: 1, already there or skipped: 1" in run("run", "--liked-songs", "--fresh")[1]
 
 
+def test_status(run, tmp_path):
+    assert run("status", "a/b") == (0, "[INFO] Name: a_b\n[INFO] Earlier run: none\n")
+    assert run("status", "1")[1].endswith("[INFO] Name: Rock_Classics\n[INFO] Earlier run: none\n")
+    assert run("status", "--liked-songs") == (0, "[INFO] Earlier run: none\n")
+    run("run", "jazz")
+    assert run("status", "jazz") == (0, "[INFO] Name: jazz\n[INFO] Earlier run: 2 songs\n")
+    run("run", "--liked-songs", "--limit", "1")
+    assert "Name: liked_songs_" in run("status", "--liked-songs")[1]
+
+
 @pytest.mark.parametrize("argv, message", [
     ([], "required"), (["run"], "either"), (["run", "jazz", "--liked-songs"], "either"), (["export"], "either"),
     (["run", "jazz", "--limit", "2"], "--limit only"), (["run", "--liked-songs", "--limit", "0"], "1 or more"),

@@ -9,8 +9,9 @@ PROJECT = Path(__file__).resolve().parents[1]
 OUT_FOLDER = "out"
 SONGS_FOLDER = "songs"
 
-# Logins. Spotify's is saved by spotipy, in .cache
+# Logins
 ENV_FILE = PROJECT / ".env"
+SPOTIFY_LOGIN = PROJECT / ".cache"
 TOKEN_PATH = PROJECT / "token.pickle"  # YouTube
 HEADERS_FILE = "headers_auth.json"  # YouTube Music, optional. Made with: ytmusicapi browser --file headers_auth.json
 

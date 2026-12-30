@@ -3,7 +3,7 @@
 #
 # This script automates the resume process:
 # 1. Syncs JSON with existing MP3 files
-# 2. Runs yt_FetchMK1.py to download missing tracks
+# 2. Downloads the missing tracks
 # 3. Provides summary report
 #
 # Usage:
@@ -74,7 +74,7 @@ fi
 print_color $YELLOW "Step 2: Downloading missing tracks and finishing tags..."
 echo ""
 
-python yt_FetchMK1.py -i "$ENRICHED_JSON" -o "$SONGS_DIR" -t "$THREADS"
+python -m spotyt.cli.download -i "$ENRICHED_JSON" -o "$SONGS_DIR" -t "$THREADS"
 download_result=$?
 
 # Step 3: Final sync check

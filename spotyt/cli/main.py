@@ -18,16 +18,18 @@ Examples:
   spotyt run 12 --fresh                # Playlist number 12, with songs added since the last run
   spotyt run --liked-songs --limit 5   # Your 5 newest liked songs
   spotyt push "My Playlist"            # Create the playlist on YouTube
+  spotyt status "My Playlist"          # What its files are called, and if there is an earlier run
 
 One step at a time: export, search, download, push.
 Files go to out/ and songs/ in the current folder, or in the folder given with -o.
 """
 
-def add_playlist(parser, liked_songs=False):
+def add_playlist(parser, liked_songs=False, limit=False):
     parser.add_argument("playlist", nargs="?" if liked_songs else None,
                         help="Name (or a part of it), number from the list, URL or ID. Use the same one for every step")
     if liked_songs:
         parser.add_argument("--liked-songs", action="store_true", help="Your liked songs instead of a playlist")
+    if limit:
         parser.add_argument("--limit", type=positive, help="Only the newest liked songs")
 
 def positive(text):
@@ -52,7 +54,7 @@ def build_parser():
         return command
 
     add("list", list_playlists, "Show your playlists")
-    add_playlist(add("export", export_songs, "Save the songs of a playlist"), liked_songs=True)
+    add_playlist(add("export", export_songs, "Save the songs of a playlist"), liked_songs=True, limit=True)
     add_playlist(add("search", search_videos, "Find the YouTube videos of an exported playlist", threads))
     add_playlist(add("download", download_songs, "Download the songs of a searched playlist", threads))
     push = add("push", push_playlist, "Create the playlist on YouTube")
@@ -60,8 +62,9 @@ def build_parser():
     push.add_argument("-p", "--privacy", choices=["private", "unlisted", "public"], default="private", help="default: private")
     push.add_argument("--title", help="Default: the name of the files")
     run = add("run", run_steps, "Export, search and download. Continues an earlier run", threads)
-    add_playlist(run, liked_songs=True)
+    add_playlist(run, liked_songs=True, limit=True)
     run.add_argument("--fresh", action="store_true", help="Export and search again. Songs already downloaded are kept")
+    add_playlist(add("status", show_status, "Show the name of the files, and if there is an earlier run"), liked_songs=True)
     return parser
 
 def check_choice(parser, args):
@@ -70,7 +73,7 @@ def check_choice(parser, args):
         return
     if bool(args.playlist) == args.liked_songs:
         parser.error("choose either a playlist or --liked-songs")
-    if args.limit and not args.liked_songs:
+    if getattr(args, "limit", None) and not args.liked_songs:
         parser.error("--limit only works with --liked-songs")
 
 # What each command does. Returns False if it failed
@@ -103,6 +106,14 @@ def run_steps(pipeline, args):
     if args.liked_songs:
         return show_downloads(*pipeline.run_liked_songs(args.limit, fresh=args.fresh))
     return show_downloads(*pipeline.run(args.playlist, fresh=args.fresh))
+
+def show_status(pipeline, args):
+    earlier = pipeline.earlier_liked_songs() if args.liked_songs else pipeline.earlier_run(args.playlist)
+    # start.sh reads these lines
+    if earlier or not args.liked_songs:
+        logger.info(f"Name: {earlier.name if earlier else pipeline.name_of(args.playlist)}")
+    logger.info(f"Earlier run: {len(earlier.songs)} songs" if earlier else "Earlier run: none")
+    return True
 
 def show_downloads(playlist, counts):
     logger.info(f"Downloaded: {counts['success']}, already there or skipped: {counts['skipped']}, failed: {counts['failed']}")

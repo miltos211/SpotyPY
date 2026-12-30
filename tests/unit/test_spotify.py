@@ -135,6 +135,12 @@ def test_liked_songs_path():
     assert re.fullmatch(r"base/liked_songs_(\d\d-\d\d-\d\d)/liked_songs_\1\.json", path) and path.startswith(folder)
 
 
+def test_login_is_saved_in_the_project():
+    """So that it also works from other folders"""
+    config = load("config")
+    assert config.SPOTIFY_LOGIN == config.PROJECT / ".cache"
+
+
 class TestAuth:
     @pytest.fixture
     def login(self, monkeypatch, tmp_path):

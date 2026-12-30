@@ -10,7 +10,7 @@ A comprehensive Python application that transfers Spotify playlists to YouTube M
 - 🎨 **Professional Tagging** - Album art, track info, and Spotify URLs
 - 🚀 **Multi-threaded Processing** - Concurrent downloads for maximum speed
 - 🐛 **Advanced Debugging** - Comprehensive logging system with configurable levels
-- 🖥️ **Multiple Interfaces** - Shell pipeline and individual CLI scripts
+- 🖥️ **Multiple Interfaces** - Guided script, `spotyt` command and Python library
 - 📱 **Cross-platform** - Works on Windows, macOS, and Linux
 - 🔒 **Thread-safe Operations** - Robust concurrent processing without race conditions
 - 🤖 **Smart Bot Detection** - Automatic YouTube anti-bot recovery with context-aware delays
@@ -44,104 +44,84 @@ A comprehensive Python application that transfers Spotify playlists to YouTube M
 
 ## 🚀 Quick Start
 
-### Automated Pipeline (Recommended)
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -e .        # installs the dependencies and the spotyt command
+```
+
+Then add your Spotify credentials, see [Setup](#-setup--configuration).
+
+### Guided script
+
+Asks whether to continue an earlier run, and whether to create a YouTube playlist at the end.
 
 ```bash
-# Install dependencies
-pip install -r requirements.txt
-
-# Normal operation (clean output)
 ./start.sh "My Playlist Name"
 ./start.sh "https://open.spotify.com/playlist/..."
-./start.sh 1  # By playlist index
-
-# Debug mode (detailed logging)
-./start.sh "My Playlist Name" --debug
-
-# Liked Songs Processing
-./start.sh --liked-songs --test-limit 10      # Export first 10 liked songs (testing)
-./start.sh --liked-songs                      # Export all liked songs (full library)
+./start.sh 1                                # by its number in the list
+./start.sh                                  # shows your playlists first
+./start.sh --liked-songs --test-limit 10    # your 10 newest liked songs
 ```
 
-### Interactive Mode
-Run any script without arguments for interactive mode:
+### The `spotyt` command
+
+The same steps without questions:
+
 ```bash
-# Interactive playlist browser and selection
-python spoty_exporter_MK1.py
-
-# Interactive YouTube playlist creation
-python yt_PushMK1.py
+spotyt list                          # your playlists, with their numbers
+spotyt run "My Playlist"             # export, search and download; continues an earlier run
+spotyt run "My Playlist" --fresh     # export and search again, to pick up new songs
+spotyt run --liked-songs             # your liked songs
+spotyt push "My Playlist"            # create the playlist on YouTube (private)
+spotyt push "My Playlist" --privacy unlisted --title "My Mix"
 ```
 
-### Individual Scripts
+Or one step at a time:
 
-#### 1. Export Spotify Playlists
 ```bash
-# List all playlists
-python spoty_exporter_MK1.py --list
-
-# Export by name, index, URL, or ID
-python spoty_exporter_MK1.py -p "My Playlist" -o out/playlist.json
-python spoty_exporter_MK1.py -p 1 -o out/playlist.json                          # By index
-python spoty_exporter_MK1.py --playlist-url "https://open.spotify.com/playlist/..." -o out/playlist.json
-python spoty_exporter_MK1.py --playlist-id "37i9dQZF1DX0XUsuxWHRQd" -o out/playlist.json
-
-# Export liked songs  
-python spoty_exporter_MK1.py --liked-songs --test-limit 5 -o out/liked.json     # First 5 liked songs
-python spoty_exporter_MK1.py --liked-songs                                      # All liked songs (auto-dated)
+spotyt export "My Playlist"
+spotyt search "My Playlist"
+spotyt download "My Playlist"
 ```
 
-#### 2. Find YouTube Matches
-```bash
-# Sequential processing (default)
-python yt_searchtMK1.py -i out/playlist.json -o out/enriched.json
+A playlist is chosen by its name (or a part of it), number, URL or ID. The files are named after what you typed,
+so use the same one for every step. `spotyt status "My Playlist"` shows that name and whether there is an earlier run.
+`-o FOLDER` puts `out/` and `songs/` somewhere else.
 
-# Multi-threaded processing
-python yt_searchtMK1.py -i out/playlist.json -o out/enriched.json -t 3
+### From Python
+
+```python
+from spotyt import Pipeline
+from spotyt.errors import SpotytError
+
+pipeline = Pipeline(output_dir=".", threads=3)
+try:
+    playlist, counts = pipeline.run("My Playlist")      # or export(), search(), download() one by one
+    print(counts["success"], "songs in", playlist.songs_folder)
+    pipeline.push(playlist, privacy="unlisted")
+except SpotytError as error:
+    print(error)
 ```
 
-#### 3. Download Audio Files
-```bash
-# Sequential download
-python yt_FetchMK1.py -i out/enriched.json -o songs/
-
-# Multi-threaded download
-python yt_FetchMK1.py -i out/enriched.json -o songs/ -t 3
-```
-
-#### 4. Create YouTube Playlists (Optional)
-```bash
-# Private playlist (default)
-python yt_PushMK1.py -i out/enriched.json -t "My New Playlist"
-
-# Public or unlisted playlists
-python yt_PushMK1.py -i out/enriched.json -t "My Playlist" --privacy public
-python yt_PushMK1.py -i out/enriched.json -t "My Playlist" --privacy unlisted
-```
+The library prints nothing by itself. `download(playlist, on_progress=...)` calls your function after each song,
+and `spotyt.log.setup_logging("my_script")` turns on the usual messages.
 
 ## 🔧 Advanced Configuration
 
 ### Debug Logging
-All scripts support configurable logging levels:
 
 ```bash
-# Individual scripts
-python yt_FetchMK1.py --input file.json --output dir/ --debug    # DEBUG level
-python yt_FetchMK1.py --input file.json --output dir/ --quiet    # WARNING+ only  
-
-# Pipeline script  
-./start.sh "Playlist" --debug  # DEBUG level for all steps
+spotyt run "Playlist" --debug     # detailed messages
+spotyt run "Playlist" --quiet     # only warnings and errors
+./start.sh "Playlist" --debug
 ```
 
-Each script writes its messages, including those of the library, to its own file in `logs/`. Debug messages are only saved with `--debug`.
+All messages also go to `logs/spotyt.log`. Debug messages are only saved with `--debug`.
 
 ### Threading Configuration
 ```bash
-# Sequential processing (safer, slower)
-python yt_FetchMK1.py -i file.json -o dir/ -t 0
-
-# Multi-threaded (faster, more CPU usage) 
-python yt_FetchMK1.py -i file.json -o dir/ -t 6  # 6 concurrent threads
+spotyt run "Playlist" -t 0        # one song at a time (safer, slower)
+spotyt run "Playlist" -t 6        # 6 songs at the same time (default: 3)
 ```
 
 **Note**: The threading system includes race condition fixes for reliable concurrent downloads.
@@ -205,7 +185,7 @@ The application includes an advanced bot detection recovery system that automati
 
 ### Python Dependencies
 ```bash
-pip install -r requirements.txt
+pip install -e .                    # or only the dependencies: pip install -r requirements.txt
 ```
 
 Key packages: `spotipy`, `ytmusicapi`, `yt-dlp`, `mutagen`, `requests`, `google-api-python-client`, `google-auth-oauthlib`
@@ -213,23 +193,27 @@ Key packages: `spotipy`, `ytmusicapi`, `yt-dlp`, `mutagen`, `requests`, `google-
 ## 📁 Project Architecture
 
 ### Main Components
-- `start.sh` - **Automated pipeline script** (recommended entry point)
-- Individual processing scripts with consistent CLI interfaces and interactive modes
+Everything is built on the `spotyt` library, and each part on top of it can be removed without affecting the rest:
+
+- `spotyt/pipeline.py` - **`Pipeline`**: the four steps and the files they use
+- `spotyt/cli/main.py` - The `spotyt` command
+- `start.sh` - Asks questions and runs the `spotyt` command
 
 ### Processing Pipeline
-1. **spoty_exporter_MK1.py** - Export Spotify playlists to JSON
-2. **yt_searchtMK1.py** - Find YouTube Music matches with metadata enrichment  
-3. **yt_FetchMK1.py** - Download audio files with threading and fallback logic
-4. **yt_PushMK1.py** - Create YouTube playlists (optional)
+1. **export** - Save the songs of a Spotify playlist as JSON
+2. **search** - Find the YouTube Music video of each song
+3. **download** - Download, tag and add artwork, with threading and fallback logic
+4. **push** - Create a YouTube playlist (optional)
 
 ### Library Structure
+- `spotyt/models.py` - `Playlist`: name, songs and file locations
 - `spotyt/spotify/` - Spotify Web API integration
 - `spotyt/youtube/` - YouTube Music search, matching, and the login for playlists
 - `spotyt/download/` - Downloads with yt-dlp: threads, one song, bot check delays
 - `spotyt/store.py` - The JSON file and the download state of each song
 - `spotyt/audio/` - Tags, artwork, song filenames and checks of MP3s on disk
-- `spotyt/log.py` - Logging
-- `spotyt/cli/` - The four commands: arguments, menus and path checks. The `*_MK1.py` files only start these
+- `spotyt/config.py`, `spotyt/errors.py`, `spotyt/log.py` - Settings, errors and logging
+- `spotyt/cli/` - Command line. `python -m spotyt.cli.export` (`search`, `download`, `push`) run one step with your own file names, or with a menu
 - `tools/` - Helpers for checking and repairing earlier runs
 
 ### Enhanced JSON Structure
@@ -294,13 +278,9 @@ Export and process your complete Spotify liked songs library with automatic orga
 ./start.sh --liked-songs --test-limit 5 --debug
 ```
 
-**Individual Scripts**:
+**Without questions**:
 ```bash
-# Export liked songs to JSON
-python spoty_exporter_MK1.py --liked-songs --test-limit 20
-
-# Interactive mode - choose "3. Export liked songs"
-python spoty_exporter_MK1.py
+spotyt run --liked-songs --limit 20
 ```
 
 **Output Structure**:
@@ -308,7 +288,7 @@ python spoty_exporter_MK1.py
 out/
 ├── liked_songs_05-09-25/
 │   └── liked_songs_05-09-25.json          # Exported tracks
-├── liked_songs_05-09-25_enriched.json     # With YouTube matches  
+├── liked_songs_05-09-25-enriched.json     # With YouTube matches  
 songs/
 └── liked_songs_05-09-25/                  # Downloaded MP3 files
     ├── Song1.mp3
@@ -447,13 +427,13 @@ python tools/json_sync.py  # Interactive mode with prompts
 ### Debug Information
 ```bash
 # View recent logs
-tail -f logs/yt_fetch.log
+tail -f logs/spotyt.log
 
 # Run with maximum debugging  
 ./start.sh "My Playlist" --debug
 
 # Check specific component
-python yt_FetchMK1.py -i input.json -o output/ --debug -t 1
+spotyt download "My Playlist" --debug -t 1
 ```
 
 ## 🎯 Recent Improvements
@@ -482,4 +462,4 @@ python yt_FetchMK1.py -i input.json -o output/ --debug -t 1
 
 ---
 
-**Need help?** Run any script with `--help` flag or enable debug logging with `--debug` to see detailed operation information.
+**Need help?** Run `spotyt --help` or `spotyt run --help` or enable debug logging with `--debug` to see detailed operation information.

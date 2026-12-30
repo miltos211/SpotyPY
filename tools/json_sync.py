@@ -186,7 +186,7 @@ def main():
         print_report(stats, dry_run)
         
         if not dry_run and stats.get('updated', 0) > 0:
-            print(f"\n🚀 Ready for resume! Run yt_FetchMK1.py with the updated JSON to download missing tracks.")
+            print(f"\n🚀 Ready for resume! Run `spotyt download` or tools/resume_download.sh to download missing tracks.")
             
     except Exception as e:
         print(f"\nError during sync: {e}")

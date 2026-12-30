@@ -8,7 +8,7 @@ import pytest
 
 from spotyt import Pipeline
 from tests.support.data import spotify_item
-from tests.support.modules import START_SH, load
+from tests.support.modules import load
 from tests.unit.test_spotify import ID, FakeSpotify, playlist
 
 pipeline, models, errors = load("pipeline"), load("models"), load("errors")
@@ -212,10 +212,10 @@ def test_songs_folder_cannot_be_created(pipe):
 
 
 @pytest.mark.parametrize("text", ["Rock Classics", "a/b\\c:d", "  x  ", "__x__", "_ _", "a???b", "Été – 90's", "x.", "日本 語", "a|b*c<d>\"e\"", "***"])
-def test_clean_name_matches_start_sh(text):
-    """Otherwise earlier runs are not found"""
-    line = next(line for line in START_SH.read_text().splitlines() if "sed 's/[<>" in line)
-    result = subprocess.run(["bash", "-c", line, "bash", text], capture_output=True, text=True, check=True)
+def test_names_of_earlier_runs(text):
+    """The rule that named the files up to version 1.0. Otherwise those runs are not found"""
+    rule = r"""echo "$1" | sed 's/[<>:"/\\|?*]/_/g' | sed 's/ /_/g' | sed 's/__*/_/g' | sed 's/_$//' | sed 's/^_//'"""
+    result = subprocess.run(["bash", "-c", rule, "bash", text], capture_output=True, text=True, check=True)
     assert models.clean_name(text) == result.stdout.strip("\n")
 
 

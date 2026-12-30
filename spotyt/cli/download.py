@@ -53,7 +53,7 @@ def prompt_thread_count():
 
 def parse_arguments():
     """Parse command line arguments"""
-    epilog = COMMON_EPILOGS["downloader"].format(script="yt_FetchMK1.py")
+    epilog = COMMON_EPILOGS["downloader"].format(script="python -m spotyt.cli.download")
     parser = create_standard_parser(
         description='Download audio files from enriched YouTube Music data',
         epilog=epilog

@@ -7,7 +7,7 @@ Thank you for your interest in contributing to SpotifyToYT!
 1. Fork the repository
 2. Clone your fork locally
 3. Create a virtual environment: `python -m venv .venv`
-4. Install dependencies: `pip install -r requirements.txt`
+4. Install the project and its dependencies: `pip install -e .`
 5. Create a feature branch: `git checkout -b feature-name`
 
 ## Development Setup

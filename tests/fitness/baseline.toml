@@ -1,22 +1,14 @@
 # Known debt. Lower it with: python -m tests.fitness.ratchet
 
 [file_lines]
-"dashboard.py" = 411
 "spotyt/audio/tagger.py" = 411
 
 [function_lines]
-"dashboard.py::create_playlist_page" = 113
-"dashboard.py::download_audio_page" = 72
-"dashboard.py::export_spotify_page" = 69
-"dashboard.py::search_youtube_page" = 81
 "spotyt/audio/tagger.py::tag_from_enriched" = 104
 "spotyt/audio/tagger.py::tag_mp3" = 220
 "tools/json_sync.py::sync_json_with_mp3s" = 102
 
 [complexity]
-"dashboard.py::create_playlist_page" = 22
-"dashboard.py::download_audio_page" = 12
-"dashboard.py::search_youtube_page" = 15
 "spotyt/audio/files.py::check_song_file" = 13
 "spotyt/audio/tagger.py::tag_from_enriched" = 26
 "spotyt/audio/tagger.py::tag_mp3" = 51
@@ -41,7 +33,6 @@
 [library_exits]
 
 [bare_excepts]
-"dashboard.py" = 9
 
 [path_hacks]
 "tools/json_sync.py" = 1

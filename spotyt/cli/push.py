@@ -39,11 +39,11 @@ def parse_arguments():
     """Parse command line arguments"""
     epilog = COMMON_EPILOGS.get("uploader", '''
 Examples:
-  python yt_PushMK1.py                                           # Interactive mode
-  python yt_PushMK1.py -i enriched.json -t "My Playlist"        # Create private playlist
-  python yt_PushMK1.py -i enriched.json -t "Public Songs" --privacy public
-  python yt_PushMK1.py --input enriched.json --title "My Mix" --privacy unlisted --debug
-        ''').format(script="yt_PushMK1.py")
+  python -m spotyt.cli.push                                           # Interactive mode
+  python -m spotyt.cli.push -i enriched.json -t "My Playlist"        # Create private playlist
+  python -m spotyt.cli.push -i enriched.json -t "Public Songs" --privacy public
+  python -m spotyt.cli.push --input enriched.json --title "My Mix" --privacy unlisted --debug
+        ''').format(script="python -m spotyt.cli.push")
     
     parser = create_standard_parser(
         description='Create YouTube playlists from enriched JSON data',

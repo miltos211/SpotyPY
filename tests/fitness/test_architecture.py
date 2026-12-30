@@ -9,7 +9,7 @@ import pytest
 
 from tests.fitness.code import git, import_graph, import_name, library, modules
 from tests.support.data import entry
-from tests.support.modules import IMPORT_PATHS, MODULES, ROOT, SCRIPTS, load
+from tests.support.modules import IMPORT_PATHS, MODULES, ROOT, load
 
 # Which library folders each one may use
 ALLOWED = {"core": set(), "spotify": {"core"}, "audio": {"core"}, "youtube": {"core"}, "download": {"core", "audio"},
@@ -23,13 +23,11 @@ OWNERS = {
     "ytmusicapi": {"youtube"},
     "mutagen": {"audio"},
     "requests": {"audio"},
-    "streamlit": {"entry"},
 }
 
 # Import name -> name in requirements.txt
 PACKAGE_NAMES = {"dotenv": "python-dotenv", "googleapiclient": "google-api-python-client",
                  "google_auth_oauthlib": "google-auth-oauthlib", "google": "google-auth-oauthlib"}
-OPTIONAL = {"streamlit"}  # dashboard only, documented in the README
 
 
 def test_finds_the_code():
@@ -77,7 +75,7 @@ def test_every_dependency_is_declared():
     declared = {re.split(r"[\[<>=~! ]", line)[0].lower() for line in (ROOT / "requirements.txt").read_text().splitlines()
                 if line and not line.startswith("#")}
     own = {name.split(".")[0] for name in import_graph()}
-    used = {i.split(".")[0] for m in modules() for i in m.imports()} - set(sys.stdlib_module_names) - own - OPTIONAL
+    used = {i.split(".")[0] for m in modules() for i in m.imports()} - set(sys.stdlib_module_names) - own
     assert {PACKAGE_NAMES.get(name, name) for name in used} <= declared
 
 
@@ -155,4 +153,4 @@ class TestSpeed:
         assert self.timed(lambda: load("store").save_tracks(library_of_10000, str(tmp_path / "x.json"))) < 3
 
     def test_startup(self, tmp_path):
-        assert self.timed(lambda: subprocess.run([sys.executable, SCRIPTS["fetch"], "--help"], capture_output=True, check=True)) < 10
+        assert self.timed(lambda: subprocess.run([sys.executable, "-m", MODULES["command"], "--help"], cwd=ROOT, capture_output=True, check=True)) < 10

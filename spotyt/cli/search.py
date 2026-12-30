@@ -49,7 +49,7 @@ def prompt_thread_count():
 
 def parse_arguments():
     """Parse command line arguments"""
-    epilog = COMMON_EPILOGS["processor"].format(script="yt_searchtMK1.py")
+    epilog = COMMON_EPILOGS["processor"].format(script="python -m spotyt.cli.search")
     parser = create_standard_parser(
         description='Search YouTube Music for Spotify tracks and create enriched JSON',
         epilog=epilog
@@ -73,7 +73,7 @@ def match_and_save(tracks, yt, thread_count, output_path):
     print_summary(entries)
     print(f"\nProcessing completed in {duration:.2f} seconds")
     print(f"Saved enriched data to: {output_path}")
-    print(f"Ready for use with yt_FetchMK1.py!")
+    print(f"Ready for use with python -m spotyt.cli.download!")
 
 def get_output_path(args, input_path):
     """Returns None if the output file can't be written. Default: enriched_output.json next to the input"""

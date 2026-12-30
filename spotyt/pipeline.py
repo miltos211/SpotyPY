@@ -56,15 +56,18 @@ class Pipeline:
         since then. fresh: export and search again. Songs already downloaded are always kept.
         Returns the Playlist and the counts of download()
         """
-        earlier = None if fresh else self._load_enriched(self._name_of(playlist))
-        return self._finish(earlier or self.search(self.export(playlist)))
+        earlier = None if fresh else self.earlier_run(playlist)
+        return self._run(earlier, lambda: self.export(playlist))
 
     def run_liked_songs(self, limit=None, fresh=False):
         """Like run(). Continues the latest run from any day, unless there is a limit"""
-        earlier = None if fresh or limit else self._load_latest_liked_songs()
-        return self._finish(earlier or self.search(self.export_liked_songs(limit)))
+        earlier = None if fresh or limit else self.earlier_liked_songs()
+        return self._run(earlier, lambda: self.export_liked_songs(limit))
 
-    def _finish(self, playlist):
+    def _run(self, earlier, export):
+        if earlier:
+            logger.info(f"Continuing {earlier.enriched_file} ({len(earlier.songs)} songs)")
+        playlist = earlier or self.search(export())
         return playlist, self.download(playlist)
 
     # The steps
@@ -76,7 +79,7 @@ class Pipeline:
 
     def export(self, playlist):
         """Step 1: save the songs of a Spotify playlist. Returns a Playlist"""
-        result = Playlist(self._name_of(playlist), self.folder)
+        result = Playlist(self.name_of(playlist), self.folder)
         return self._save_export(result, get_playlist_tracks(self._spotify, self._id_of(playlist)))
 
     def export_liked_songs(self, limit=None):
@@ -133,12 +136,24 @@ class Pipeline:
 
     def load(self, playlist):
         """A playlist from an earlier run, to continue with search(), download() or push()"""
-        name = self._name_of(playlist)
+        name = self.name_of(playlist)
         return self._load_enriched(name) or self._load_export(name)
+
+    def earlier_run(self, playlist):
+        """What run() would continue. Returns None if there is no usable earlier run"""
+        return self._load_enriched(self.name_of(playlist))
+
+    def earlier_liked_songs(self):
+        """What run_liked_songs() would continue: the latest run. Returns None if there is none"""
+        files = list((self.folder / OUT_FOLDER).glob("liked_songs_*-enriched.json"))
+        if not files:
+            return None
+        latest = max(files, key=lambda file: file.stat().st_mtime)
+        return self._load_enriched(latest.name.removesuffix("-enriched.json"))
 
     def load_export(self, playlist):
         """Like load(), but without the videos, even if they were already searched"""
-        return self._load_export(self._name_of(playlist))
+        return self._load_export(self.name_of(playlist))
 
     def _load_export(self, name):
         result = Playlist(name, self.folder)
@@ -156,17 +171,7 @@ class Pipeline:
             result.songs = load_tracks(str(result.enriched_file))
         except FileError as e:
             logger.warning(str(e))
-        if not result.is_searched:
-            return None
-        logger.info(f"Continuing {result.enriched_file} ({len(result.songs)} songs)")
-        return result
-
-    def _load_latest_liked_songs(self):
-        files = list((self.folder / OUT_FOLDER).glob("liked_songs_*-enriched.json"))
-        if not files:
-            return None
-        latest = max(files, key=lambda file: file.stat().st_mtime)
-        return self._load_enriched(latest.name.removesuffix("-enriched.json"))
+        return result if result.is_searched else None
 
     # Helpers
 
@@ -200,8 +205,8 @@ class Pipeline:
             raise SpotifyError(f"Playlist not found: {text}")
         return playlist_id
 
-    def _name_of(self, playlist):
-        """The name of the files"""
+    def name_of(self, playlist):
+        """The name its files have. Only needs Spotify for a number"""
         text = str(playlist).strip()
         if text.startswith("http"):
             # The playlist ID, so the same URL always gets the same files

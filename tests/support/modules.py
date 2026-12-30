@@ -48,16 +48,10 @@ MODULES = {
     "json_cleaner": "tools.json_cleaner",
 }
 
-# Commands users run
-SCRIPTS = {
-    "exporter": ROOT / "spoty_exporter_MK1.py",
-    "search": ROOT / "yt_searchtMK1.py",
-    "fetch": ROOT / "yt_FetchMK1.py",
-    "push": ROOT / "yt_PushMK1.py",
-}
+# Commands for one step with your own file names
+SCRIPTS = ["exporter", "search", "fetch", "push"]
 START_SH = ROOT / "start.sh"
 TOOLS = ROOT / "tools"
-OLD_TOOLS = ROOT / ".debug"  # only forwards to TOOLS
 
 
 def add_import_paths():
