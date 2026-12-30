@@ -7,14 +7,14 @@ import pytest
 from tests.support.data import FRESH_STATE, track
 from tests.support.modules import load
 
-search = load("search")
+matching, music, search = load("matching"), load("music"), load("search")
 pytestmark = pytest.mark.usefixtures("logs")
 
 
 @pytest.fixture(autouse=True)
 def no_waiting(monkeypatch):
     waits = []
-    monkeypatch.setattr(search.time, "sleep", waits.append)
+    monkeypatch.setattr(music.time, "sleep", waits.append)
     return waits
 
 
@@ -48,22 +48,22 @@ class FakeMusic:
     ("", ["A"], ""),
 ])
 def test_query(name, artists, query):
-    assert search.build_search_query({"name": name, "artists": artists}) == query
+    assert matching.build_search_query({"name": name, "artists": artists}) == query
 
 
 @pytest.mark.parametrize("suffix", ["2011 Remaster", "Remastered", "Remastered 2009", "2015 Remastered Version"])
 def test_query_removes_any_remaster_year(suffix):
-    assert search.build_search_query({"name": f"Song - {suffix}", "artists": ["A"]}) == "A Song"
+    assert matching.build_search_query({"name": f"Song - {suffix}", "artists": ["A"]}) == "A Song"
 
 
 def test_query_keeps_remix():
-    assert "Remix" in search.build_search_query({"name": "Song - Remix", "artists": ["A"]})
+    assert "Remix" in matching.build_search_query({"name": "Song - Remix", "artists": ["A"]})
 
 
 def test_metadata_format():
     """The download and playlist steps depend on this exact shape"""
     thumbs = [{"url": f"u{n}", "width": n, "height": n} for n in (1, 2, 3, 4)]
-    assert search.create_youtube_metadata(hit(thumbnails=thumbs)) == {
+    assert matching.create_youtube_metadata(hit(thumbnails=thumbs)) == {
         "kind": "youtube#searchResult",
         "etag": "ytmusic_vid",
         "id": {"kind": "youtube#video", "videoId": "vid"},
@@ -78,48 +78,48 @@ def test_metadata_format():
 
 
 def test_metadata_from_other_id_field():
-    assert search.create_youtube_metadata({"id": "x"})["id"]["videoId"] == "x"
-    assert search.create_youtube_metadata({"videoId": None}) is None
+    assert matching.create_youtube_metadata({"id": "x"})["id"]["videoId"] == "x"
+    assert matching.create_youtube_metadata({"videoId": None}) is None
 
 
 def test_metadata_without_artists():
-    assert search.create_youtube_metadata(hit(artists=[]))
+    assert matching.create_youtube_metadata(hit(artists=[]))
 
 
 def test_song_search_comes_first():
     yt = FakeMusic(songs=[hit("song")], anything=[hit("video")])
-    assert search.search_youtube_music(yt, "q")[0]["videoId"] == "song"
+    assert music.search_youtube_music(yt, "q")[0]["videoId"] == "song"
     assert yt.queries == [("q", "songs")]
 
 
 def test_general_search_as_fallback():
     yt = FakeMusic(anything=[hit("video")])
-    assert search.search_youtube_music(yt, "q")[0]["videoId"] == "video"
+    assert music.search_youtube_music(yt, "q")[0]["videoId"] == "video"
     assert yt.queries == [("q", "songs"), ("q", None)]
 
 
 @pytest.mark.parametrize("message, hint", [
     ("HTTP 429", "rate limited"), ("quota gone", "rate limited"), ("401", "authentication failed"),
     ("Timeout", "timeout"), ("403", "forbidden"), ("weird", "Unknown")])
-def test_search_errors_give_no_results_and_a_hint(logs, message, hint):
-    assert search.search_youtube_music(FakeMusic(error=RuntimeError(message)), "q" * 101) == []
-    assert hint in logs.text()
+def test_search_errors_give_no_results_and_a_hint(caplog, message, hint):
+    assert music.search_youtube_music(FakeMusic(error=RuntimeError(message)), "q" * 101) == []
+    assert hint in caplog.text
 
 
 def test_rate_limit(monkeypatch, no_waiting):
     clock = SimpleNamespace(now=100.0)
-    monkeypatch.setattr(search.time, "time", lambda: clock.now)
-    monkeypatch.setattr(search, "last_request_time", 0)
+    monkeypatch.setattr(music.time, "time", lambda: clock.now)
+    monkeypatch.setattr(music, "last_request_time", 0)
     for _ in range(2):
-        search.rate_limited_request(lambda q: {}, "q")
+        music.rate_limited_request(lambda q: {}, "q")
     assert no_waiting == [pytest.approx(0.1)]
     clock.now += 1
-    search.rate_limited_request(lambda q: None, "q")
+    music.rate_limited_request(lambda q: None, "q")
     assert len(no_waiting) == 1
 
 
 def test_enriched_track():
-    result = search.enrich_track_with_youtube(FakeMusic([hit("a"), hit("b")]), track(1), 1, 1)
+    result = matching.enrich_track_with_youtube(FakeMusic([hit("a"), hit("b")]), track(1), 1, 1)
     assert result["spotify"] == track(1)
     assert result["youtube"]["id"]["videoId"] == "a"
     assert result["download_state"] == FRESH_STATE
@@ -129,14 +129,13 @@ def test_enriched_track():
     (FakeMusic(), track(1)), (FakeMusic([hit(None)]), track(1)), (FakeMusic([hit()]), track(1, name=""))],
     ids=["no-results", "no-video-id", "no-title"])
 def test_unmatched_track_is_kept(yt, song):
-    result = search.enrich_track_with_youtube(yt, song, 1, 1)
+    result = matching.enrich_track_with_youtube(yt, song, 1, 1)
     assert (result["spotify"], result["youtube"], result["download_state"]) == (song, None, FRESH_STATE)
 
 
 ENRICHERS = {
-    "sequential": search.enrich_tracks_with_youtube_music_sequential,
-    "threaded": lambda tracks, yt: search.enrich_tracks_with_youtube_music_threaded(tracks, yt, 4),
-    "default": search.enrich_tracks_with_youtube_music,
+    "sequential": matching.enrich_tracks_with_youtube_music_sequential,
+    "threaded": lambda tracks, yt: matching.enrich_tracks_with_youtube_music_threaded(tracks, yt, 4),
 }
 
 
@@ -174,7 +173,7 @@ class TestCommand:
         return path
 
     @pytest.fixture(autouse=True)
-    def music(self, monkeypatch):
+    def fake_music(self, monkeypatch):
         monkeypatch.setattr(search, "setup_ytmusic", lambda: FakeMusic([hit()]))
 
     @pytest.mark.parametrize("threads", [0, 3])
@@ -244,30 +243,30 @@ class TestConnection:
     def login(self, monkeypatch):
         state = SimpleNamespace(working=set(), tried=[])
 
-        def music(source=None):
+        def connect(source=None):
             state.tried.append(source)
             if source not in state.working:
                 raise RuntimeError("denied")
             return FakeMusic()
 
-        monkeypatch.setattr(search, "YTMusic", music)
+        monkeypatch.setattr(music, "YTMusic", connect)
         return state
 
     def test_no_login_needed(self, login, tmp_path):
         """An old oauth.json is ignored: ytmusicapi can't use it without the app's own credentials"""
         (tmp_path / "oauth.json").touch()
         login.working.add(None)
-        assert search.setup_ytmusic() and login.tried == [None]
+        assert music.setup_ytmusic() and login.tried == [None]
 
     def test_browser_headers(self, login, tmp_path):
         (tmp_path / "headers_auth.json").touch()
         login.working |= {None, "headers_auth.json"}
-        assert search.setup_ytmusic() and login.tried == ["headers_auth.json"]
+        assert music.setup_ytmusic() and login.tried == ["headers_auth.json"]
 
     def test_old_browser_headers(self, login, tmp_path):
         (tmp_path / "headers_auth.json").touch()
         login.working.add(None)
-        assert search.setup_ytmusic() and login.tried == ["headers_auth.json", None]
+        assert music.setup_ytmusic() and login.tried == ["headers_auth.json", None]
 
     def test_unreachable(self, login):
-        assert search.setup_ytmusic() is None
+        assert music.setup_ytmusic() is None

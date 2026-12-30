@@ -19,7 +19,7 @@ OWNERS = {
     "spotipy": {"spotify"},
     "googleapiclient": {"youtube", "cli"},
     "google_auth_oauthlib": {"youtube"},
-    "ytmusicapi": {"cli"},
+    "ytmusicapi": {"youtube"},
     "mutagen": {"audio"},
     "requests": {"audio"},
     "streamlit": {"entry"},

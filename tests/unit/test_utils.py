@@ -112,7 +112,7 @@ class TestLogging:
         log.setup_logging("twice").info("once")
         assert capsys.readouterr().out.count("once") == 1
 
-    @pytest.mark.parametrize("role", ["store", "botguard", "worker", "pool", "ytdlp", "tagger", "artwork", "youtube_auth", "spotify_auth", "spotify_tracks"])
+    @pytest.mark.parametrize("role", ["store", "botguard", "worker", "pool", "music", "matching", "ytdlp", "tagger", "artwork", "youtube_auth", "spotify_auth", "spotify_tracks"])
     @pytest.mark.parametrize("level, quiet, on_screen", [
         ("DEBUG", False, "DIWE"), ("INFO", False, "IWE"), ("INFO", True, "WE")])
     def test_library_follows_the_main_script(self, capsys, tmp_path, role, level, quiet, on_screen):

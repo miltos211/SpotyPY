@@ -6,7 +6,6 @@
 "spotyt/cli/export.py" = 323
 "spotyt/cli/paths.py" = 311
 "spotyt/cli/push.py" = 334
-"spotyt/cli/search.py" = 596
 
 [function_lines]
 "dashboard.py::create_playlist_page" = 113
@@ -19,7 +18,6 @@
 "spotyt/cli/export.py::run_cli_mode" = 104
 "spotyt/cli/export.py::run_interactive_mode" = 95
 "spotyt/cli/push.py::run_cli_mode" = 65
-"spotyt/cli/search.py::rate_limited_request" = 61
 "spotyt/cli/search.py::run_cli_mode" = 80
 "spotyt/cli/search.py::run_interactive_mode" = 79
 "spotyt/download/ytdlp.py::run_yt_dlp" = 157
@@ -27,6 +25,7 @@
 "spotyt/spotify/tracks.py::get_liked_songs" = 94
 "spotyt/spotify/tracks.py::get_tracks_from_playlist" = 83
 "spotyt/youtube/auth.py::get_youtube_client" = 80
+"spotyt/youtube/music.py::rate_limited_request" = 61
 "tools/json_sync.py::sync_json_with_mp3s" = 102
 
 [complexity]
@@ -43,7 +42,6 @@
 "spotyt/cli/push.py::add_video_to_playlist" = 13
 "spotyt/cli/push.py::create_playlist" = 13
 "spotyt/cli/push.py::run_cli_mode" = 13
-"spotyt/cli/search.py::rate_limited_request" = 14
 "spotyt/cli/search.py::run_cli_mode" = 11
 "spotyt/cli/search.py::run_interactive_mode" = 12
 "spotyt/download/ytdlp.py::run_yt_dlp" = 20
@@ -52,6 +50,7 @@
 "spotyt/spotify/tracks.py::get_liked_songs" = 20
 "spotyt/spotify/tracks.py::get_tracks_from_playlist" = 16
 "spotyt/youtube/auth.py::get_youtube_client" = 15
+"spotyt/youtube/music.py::rate_limited_request" = 14
 "tools/json_sync.py::sync_json_with_mp3s" = 12
 
 [library_prints]
@@ -61,7 +60,7 @@
 "spotyt/cli/download.py" = 24
 "spotyt/cli/export.py" = 7
 "spotyt/cli/push.py" = 10
-"spotyt/cli/search.py" = 29
+"spotyt/cli/search.py" = 28
 "tools/json_cleaner.py" = 3
 "tools/json_sync.py" = 26
 "tools/json_sync_batch.py" = 14

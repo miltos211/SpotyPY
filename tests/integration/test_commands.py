@@ -39,7 +39,7 @@ def test_tools_from_another_folder(tmp_path, folder):
 def test_whole_pipeline(tmp_path, monkeypatch, logs, web, ytdlp_command):
     """Spotify -> JSON -> matches -> MP3s -> YouTube playlist, only the outside world is fake"""
     web.cover()
-    monkeypatch.setattr(load("search").time, "sleep", lambda s: None)
+    monkeypatch.setattr(load("music").time, "sleep", lambda s: None)
     monkeypatch.setattr(load("exporter"), "get_authenticated_client",
                         lambda: FakeSpotify([spotify_item(n, name=name) for n, name in enumerate(["Hello", "Hello", "Ζορμπάς/2"], 1)]))
     monkeypatch.setattr(load("exporter"), "get_user_playlists", lambda sp: {"status": 200, "count": 0, "playlists": []})

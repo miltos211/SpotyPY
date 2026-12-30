@@ -26,6 +26,8 @@ MODULES = {
     "botguard": "spotyt.download.botguard",
     "worker": "spotyt.download.worker",
     "pool": "spotyt.download.pool",
+    "music": "spotyt.youtube.music",
+    "matching": "spotyt.youtube.matching",
     "ytdlp": "spotyt.download.ytdlp",
     "tagger": "spotyt.audio.tagger",
     "artwork": "spotyt.audio.artwork",
