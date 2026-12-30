@@ -116,3 +116,9 @@ token.json
 !logo.*
 !icon.*
 .lib/youtube/token.pickle
+
+# Test tools
+.pytest_cache/
+.hypothesis/
+.coverage*
+htmlcov/

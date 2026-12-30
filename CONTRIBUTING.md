@@ -20,9 +20,10 @@ Thank you for your interest in contributing to SpotifyToYT!
 
 ### Running Tests
 ```bash
-# Add test commands here when tests are implemented
+pip install -r requirements-dev.txt
 python -m pytest
 ```
+See [tests/README.md](tests/README.md) for the fitness functions and the known-bug tests.
 
 ### Code Style
 - Follow PEP 8 guidelines

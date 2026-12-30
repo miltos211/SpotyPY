@@ -1,0 +1,18 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+timeout = 60
+markers = [
+    "known_bug: documents a bug that exists today. Fails as soon as the bug is fixed; then remove the marker.",
+    "slow: starts real processes",
+]
+
+[tool.coverage.run]
+branch = true
+source = ["."]
+omit = ["tests/*", "old_scripts/*", ".venv/*", "venv.bak/*", "dashboard.py"]
+
+[tool.coverage.report]
+fail_under = 94
+show_missing = true
+skip_covered = true

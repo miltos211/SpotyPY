@@ -1,0 +1,139 @@
+"""Filenames and the "is this song already here?" check that resume relies on."""
+import unicodedata
+
+import pytest
+from hypothesis import given, strategies as st
+from mutagen.id3 import APIC, ID3, TIT2, TSRC, WOAR
+
+from tests.support.data import JPEG, entry, make_mp3, track
+from tests.support.modules import load
+
+songfiles = load("songfiles")
+
+
+@pytest.mark.parametrize("raw, expected", [
+    ("Plain", "Plain"),
+    ('a<b>c:d"e/f\\g|h?i*j', "abcdefghij"),
+    ("  spaced  ", "spaced"),
+    ("", "Unknown"), (None, "Unknown"), ("???", "Unknown"),
+    ("x" * 150, "x" * 100),
+    ("Ελληνικά 日本語", "Ελληνικά 日本語"),
+])
+def test_sanitize(raw, expected):
+    assert songfiles.sanitize_filename(raw) == expected
+
+
+def names(*tracks):
+    return songfiles.assign_filenames([{"spotify": t} for t in tracks])
+
+
+def test_unique_titles_stay_plain():
+    assert names(track(1), track(2)) == ["Song 1", "Song 2"]
+
+
+def test_same_title_gets_artist_then_number():
+    assert names(
+        track(1, name="Hello", artists=["Adele"]),
+        track(2, name="Hello", artists=["Lionel"]),
+        track(3, name="Hello", artists=["Lionel"]),
+    ) == ["Hello", "Hello - Lionel", "Hello - Lionel (2)"]
+
+
+def test_titles_differing_only_in_case_do_not_clash():
+    assert names(track(1, name="Hello"), track(2, name="HELLO")) == ["Hello", "HELLO - Artist 2"]
+
+
+def test_same_recording_shares_a_file():
+    assert names(track(1), track(1, id="other id", album="Best Of")) == ["Song 1", "Song 1"]
+
+
+def test_id_identifies_a_recording_without_isrc():
+    assert names(track(1, isrc=None), track(1, isrc=None)) == ["Song 1", "Song 1"]
+    assert names(track(1, isrc=None, name="A"), track(2, isrc=None, name="A")) == ["A", "A - Artist 2"]
+
+
+def test_entries_with_missing_data():
+    assert songfiles.assign_filenames([{}, {"spotify": None}, {"spotify": {}}]) == [
+        "Unknown", "Unknown - Unknown", "Unknown - Unknown (2)"]
+
+
+@pytest.mark.known_bug("accents stored in two Unicode forms are one file on macOS but get the same-looking name twice")
+def test_unicode_forms_do_not_clash():
+    composed, decomposed = names(track(1, name="Caf\u00e9"), track(2, name="Cafe\u0301"))
+    assert unicodedata.normalize("NFC", composed) != unicodedata.normalize("NFC", decomposed)
+
+
+@pytest.mark.known_bug("long non-Latin titles exceed the 255-byte filename limit on Linux")
+def test_filename_fits_in_255_bytes():
+    assert len(f"{names(track(1, name='日' * 100))[0]}.mp3".encode()) <= 255
+
+
+titles = st.text(max_size=130)
+songs = st.lists(st.tuples(titles, titles, st.integers(1, 8)), max_size=25)
+
+
+@given(songs)
+def test_property_filenames(rows):
+    """Any titles: names are safe, and two songs share a file only if they are one recording"""
+    entries = [entry(n, name=title, artists=[artist]) for title, artist, n in rows]
+    result = songfiles.assign_filenames(entries)
+
+    assert result == songfiles.assign_filenames(entries), "must be stable, or resume can't find files"
+    owner = {}
+    for name, (_, _, recording) in zip(result, rows):
+        assert name and name == name.strip() and len(name) <= 110
+        assert not set(name) & set('<>:"/\\|?*')
+        assert owner.setdefault(name.lower(), recording) == recording
+
+
+@pytest.fixture
+def song(tmp_path):
+    return make_mp3(tmp_path / "song.mp3")
+
+
+def tag(path, *frames):
+    tags = ID3()
+    for frame in frames:
+        tags.add(frame)
+    tags.save(path)
+
+
+TITLE = TIT2(encoding=3, text="Song 1")
+URL = WOAR(url=track(1)["spotify_url"])
+ISRC = TSRC(encoding=3, text=track(1)["isrc"])
+COVER = APIC(encoding=3, mime="image/jpeg", type=3, desc="", data=JPEG)
+
+
+@pytest.mark.parametrize("frames, expected", [
+    ([TITLE, URL, COVER], "complete"),
+    ([TITLE, ISRC, COVER], "complete"),
+    ([TITLE, URL], "untagged"),
+    ([TITLE, COVER], "other"),
+    ([TITLE, WOAR(url="https://open.spotify.com/track/else"), COVER], "other"),
+    ([COVER, URL], "untagged"),
+], ids=["url", "isrc", "no-cover", "no-identity", "another-song", "no-title"])
+def test_check_by_tags(song, frames, expected):
+    tag(song, *frames)
+    assert songfiles.check_song_file(str(song), track(1)) == expected
+
+
+def test_check_without_tags(song):
+    assert songfiles.check_song_file(str(song), track(1)) == "untagged"
+
+
+@pytest.mark.parametrize("content", [None, b"", b"x" * 1023, b"not audio " * 500], ids=["absent", "empty", "tiny", "junk"])
+def test_check_unusable_files(tmp_path, content):
+    path = tmp_path / "bad.mp3"
+    if content is not None:
+        path.write_bytes(content)
+    assert songfiles.check_song_file(str(path), track(1)) == "missing"
+
+
+def test_cut_off_file_is_not_a_song(tmp_path):
+    """Valid MP3 data, but under 1 KB"""
+    assert songfiles.check_song_file(str(make_mp3(tmp_path / "a.mp3", frames=2)), track(1)) == "missing"
+
+
+def test_missing_ids_never_match(song):
+    tag(song, TITLE, COVER)
+    assert songfiles.check_song_file(str(song), {"spotify_url": None, "isrc": None}) == "other"

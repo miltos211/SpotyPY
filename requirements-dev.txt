@@ -1,0 +1,6 @@
+# Tests and code checks: pip install -r requirements.txt -r requirements-dev.txt
+pytest>=9.0
+pytest-cov>=7.0
+pytest-timeout>=2.4
+hypothesis>=6.170
+radon>=6.0

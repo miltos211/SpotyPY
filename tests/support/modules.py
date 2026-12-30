@@ -1,0 +1,59 @@
+"""
+Where each part of the project lives. Tests ask for parts by role, so when files
+move during the restructure only this file changes.
+"""
+import importlib
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+IMPORT_PATHS = [ROOT, ROOT / ".lib", ROOT / ".debug"]
+
+MODULES = {
+    # Pipeline steps
+    "exporter": "spoty_exporter_MK1",
+    "search": "yt_searchtMK1",
+    "fetch": "yt_FetchMK1",
+    "push": "yt_PushMK1",
+    # Library
+    "spotify_auth": "spotify.auth",
+    "spotify_features": "spotify.features_return",
+    "spotify_playlists": "spotify.playlists",
+    "spotify_tracks": "spotify.playlist_tracks",
+    "spotify_utils": "spotify.utils",
+    "youtube_auth": "youtube.auth",
+    "youtube_enrich": "youtube.enrich",
+    "youtube_search": "youtube.search",
+    "ytdlp": "metadata.download",
+    "tagger": "metadata.tagger",
+    "artwork": "metadata.artwork",
+    "songfiles": "utils.songfiles",
+    "paths": "utils.paths",
+    "cli": "utils.cli",
+    "log": "utils.logging",
+    # Tools
+    "json_sync": "json_sync",
+    "json_sync_batch": "json_sync_batch",
+    "json_cleaner": "json_cleaner",
+}
+
+# Commands users run
+SCRIPTS = {
+    "exporter": ROOT / "spoty_exporter_MK1.py",
+    "search": ROOT / "yt_searchtMK1.py",
+    "fetch": ROOT / "yt_FetchMK1.py",
+    "push": ROOT / "yt_PushMK1.py",
+}
+START_SH = ROOT / "start.sh"
+RESUME_SH = ROOT / ".debug" / "resume_download.sh"
+
+
+def add_import_paths():
+    for path in IMPORT_PATHS:
+        if str(path) not in sys.path:
+            sys.path.insert(0, str(path))
+
+
+def load(role):
+    return importlib.import_module(MODULES[role])
