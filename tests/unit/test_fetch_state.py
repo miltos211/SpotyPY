@@ -190,7 +190,7 @@ class TestOneSong:
     @pytest.mark.parametrize("data", [entry(1, video_id=None), entry(1, state={"failure_count": 3, "attempt_count": 3})],
                              ids=["no-match", "problem-song"])
     def test_not_attempted(self, work, data):
-        assert work(data) == "skipped" and work.calls == []
+        assert work(data) == "unavailable" and work.calls == []
 
     def test_cancelled(self, work):
         data = entry(1)

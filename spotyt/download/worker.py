@@ -7,8 +7,8 @@ from spotyt.audio.files import COMPLETE, NO_COVER, check_song_file, is_own_downl
 from spotyt.audio.tagger import tag_from_enriched
 from spotyt.download.ytdlp import find_lyrics_video, run_yt_dlp
 from spotyt.log import get_logger
-from spotyt.store import (forget_missing_tools, get_download_state, mark_existing_file, should_skip_problem_song,
-                          update_download_state)
+from spotyt.store import (forget_missing_tools, get_download_state, mark_existing_file, remember_replacement,
+                          should_skip_problem_song, update_download_state)
 
 logger = get_logger("download")
 
@@ -30,7 +30,7 @@ def download_song(song_data):
     """
     Download a song unless it is already on disk. Songs sharing a file run one at a time.
 
-    Returns {"status": "downloaded", "file_path", "entry"}, "skipped", "failed" or "cancelled"
+    Returns {"status": "downloaded", "file_path", "entry"}, "skipped" (already there), "unavailable", "failed" or "cancelled"
     """
     index, entry, total, output_dir, shared_context = song_data
     if shared_context['cancelled'].is_set():
@@ -74,14 +74,14 @@ def _fetch_audio(song_data, filename):
     if should_skip_problem_song(download_state):
         update_download_state(entry, 'skipped', error="High failure rate - automatic skip")
         logger.info(f"[{index}/{total}] Skipped: Problem song ({download_state['failure_count']}/{download_state['attempt_count']} failures)")
-        return "skipped"
+        return "unavailable"
 
     video_id = get_video_id(entry)
     if not video_id:
         logger.error(f"=== MISSING VIDEO ID === Song #{index} '{title} by {artists}' | Thread: {threading.current_thread().name} | No YouTube metadata")
         logger.warning(f"Missing YouTube data for song {index}")
         logger.info(f"[{index}/{total}] Skipped: Missing YouTube metadata - {title}")
-        return "skipped"
+        return "unavailable"
 
     logger.info(f"[{index}/{total}] Downloading: {title} by {artists}")
     options = {
@@ -149,7 +149,7 @@ def _try_lyrics_video(song_data, options):
         return None
 
     logger.info(f"[{index}/{total}] Lyrics video download successful!")
-    return result
+    return {**result, "replacement_video_id": video_id}
 
 def _record_result(song_data, result):
     """Write the result of a download to the song's state and the counts of this run"""
@@ -168,6 +168,7 @@ def _record_result(song_data, result):
         return "failed"
 
     update_download_state(entry, 'completed', file_path=file_path)
+    remember_replacement(entry, result.get("replacement_video_id"))
     _count_attempt(shared_context, failed=False)
     logger.debug(f"Download complete: {file_path} ({os.path.getsize(file_path)} bytes)")
     logger.info(f"[{index}/{total}] Download complete: {os.path.basename(file_path)} (by {get_song_names(entry)[1]})")

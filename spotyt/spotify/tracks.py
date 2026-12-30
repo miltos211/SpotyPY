@@ -6,7 +6,7 @@ from itertools import islice
 from spotyt.config import OUT_FOLDER
 from spotyt.errors import SpotifyError
 from spotyt.log import get_logger
-from spotyt.spotify.api import read_items
+from spotyt.spotify.api import get_field, read_items
 from spotyt.spotify.utils import extract_playlist_id
 
 logger = get_logger("spotify_tracks")
@@ -35,24 +35,24 @@ def get_liked_songs(sp, limit=None):
 
 def _read_track(item):
     """Returns None for removed songs"""
-    track = item.get("track")
+    track = get_field(item, "item", "track") if item is not None else None
     return _to_track(track) if track else None
 
 def _to_track(track):
     """The fields every later step depends on"""
-    album = track.get("album", {})
+    album = track.get("album") or {}
     return {
         "name": track.get("name"),
-        "artists": [artist["name"] for artist in track.get("artists", [])],
+        "artists": [artist["name"] for artist in track.get("artists") or [] if artist.get("name")],
         "album": album.get("name"),
         "release_date": album.get("release_date"),
         "explicit": track.get("explicit"),
         "track_number": track.get("track_number"),
         "disc_number": track.get("disc_number"),
         "duration_ms": track.get("duration_ms"),
-        "spotify_url": track.get("external_urls", {}).get("spotify"),
+        "spotify_url": (track.get("external_urls") or {}).get("spotify"),
         "id": track.get("id"),
-        "isrc": track.get("external_ids", {}).get("isrc")
+        "isrc": (track.get("external_ids") or {}).get("isrc")
     }
 
 def liked_songs_path(base_dir=OUT_FOLDER):

@@ -33,7 +33,7 @@ def test_run_everything(menu, tmp_path):
     assert files(tmp_path / "songs") == ["jazz/Song 1.mp3", "jazz/Song 2.mp3"]
     assert not any("Continue it" in question for question in menu.questions)
 
-    assert "already there or skipped: 2" in menu("1", "jazz", "", "2", "n")
+    assert "already there: 2" in menu("1", "jazz", "", "2", "n")
     assert any("jazz with 2 songs" in question for question in menu.questions)
     assert "Continuing" not in menu("1", "", "jazz", "no", "0", "")
 
@@ -42,7 +42,7 @@ def test_run_liked_songs(menu, tmp_path):
     assert "Downloaded: 1," in menu("1", "L", "x", "0", "1", "", "")
     assert "Downloaded: 2," in menu("1", "l", "", "", "")
     assert "Continuing" in menu("1", "l", "yes", "", "")
-    assert "already there or skipped: 2" in menu("1", "l", "n", "", "", "")
+    assert "already there: 2" in menu("1", "l", "n", "", "", "")
 
 
 def test_youtube_playlist_after_a_run(menu, pushed):  # noqa: F811
@@ -56,7 +56,7 @@ def test_continue(menu, tmp_path):
     menu("1", "l", "1", "", "")
     os.utime(tmp_path / "out/jazz-enriched.json", (1, 1))
     (tmp_path / "songs/jazz/Song 1.mp3").unlink()
-    assert "Downloaded: 1, already there or skipped: 1" in menu("2", "3", "2", "", "")
+    assert "Downloaded: 1, already there: 1" in menu("2", "3", "2", "", "")
     assert any("1. liked_songs_" in question and "2. jazz\n" in question for question in menu.questions)
     assert not any("Folder for the songs" in question for question in menu.questions)
 

@@ -18,7 +18,7 @@ def library(pipe, spotify, monkeypatch):  # noqa: F811
         items = [dict(listed(n), name=title, id=str(n) * 22) for n, title in enumerate(titles, 1)]
         monkeypatch.setattr(spotify, "current_user_playlists", lambda limit, offset=0: {"items": items, "next": None})
         monkeypatch.setattr(spotify, "playlist_items", lambda playlist_id, limit, offset: {"items": [spotify_item(int(playlist_id[0]))]})
-        pipe._known_playlists = None
+        pipe._finder.known = None
         return pipe
     return have
 

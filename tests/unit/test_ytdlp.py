@@ -192,7 +192,7 @@ class TestLyricsSearch:
         assert ytdlp.search_youtube_for_lyrics("q", 200) == "id2"
         assert "ytsearch5:q" in run.commands[0]
 
-    @pytest.mark.parametrize("duration, expected", [("3:50", "id2"), ("3:51", "id1"), ("2:50", "id2"), ("2:49", "id1")])
+    @pytest.mark.parametrize("duration, expected", [("3:50", "id2"), ("3:51", None), ("2:50", "id2"), ("2:49", None), ("NA", None)])
     def test_duration_must_be_within_30_seconds(self, run, duration, expected):
         self.results(run, ("Song", "id1", "9:00"), ("Song lyrics", "id2", duration))
         assert ytdlp.search_youtube_for_lyrics("q", 200) == expected

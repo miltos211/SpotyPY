@@ -66,11 +66,11 @@ def run(tmp_path, threads, ytdlp_command):
 
 def test_first_run_then_second_run(run):
     run.write(*(entry(n) for n in range(1, 7)))
-    assert run() == {"success": 6, "failed": 0, "skipped": 0, "metadata_failed": 0}
+    assert run() == {"success": 6, "failed": 0, "skipped": 0, "unavailable": 0, "metadata_failed": 0}
     assert run.check() == ["complete"] * 6 and run.states() == ["completed"] * 6
 
     run.ytdlp.forget_calls()
-    assert run() == {"success": 0, "failed": 0, "skipped": 6, "metadata_failed": 0}
+    assert run() == {"success": 0, "failed": 0, "skipped": 6, "unavailable": 0, "metadata_failed": 0}
     assert run.ytdlp.calls() == [], "a finished run must not download again"
 
 
@@ -120,7 +120,7 @@ def test_untagged_file_of_unknown_origin_is_kept(run):
 
 def test_same_title_and_duplicates(run):
     run.write(entry(1, name="Hello"), entry(2, name="Hello"), entry(1, name="Hello", album="Best Of"))
-    assert run() == {"success": 2, "failed": 0, "skipped": 1, "metadata_failed": 0}
+    assert run() == {"success": 2, "failed": 0, "skipped": 1, "unavailable": 0, "metadata_failed": 0}
     assert run.files() == ["Hello - Artist 2.mp3", "Hello.mp3"]
     assert sorted(run.ytdlp.calls()) == ["video000001", "video000002"]
     assert run.states() == ["completed"] * 3
@@ -130,7 +130,7 @@ def test_failures_do_not_stop_the_rest(run):
     run.ytdlp.plan({"video000002": {"error": "ERROR: Video unavailable"},
                     "video000003": {"error": "Sign in to confirm you're not a bot"}})
     run.write(*(entry(n) for n in range(1, 5)), entry(5, video_id=None))
-    assert run() == {"success": 2, "failed": 2, "skipped": 1, "metadata_failed": 0}
+    assert run() == {"success": 2, "failed": 2, "skipped": 0, "unavailable": 1, "metadata_failed": 0}
     assert run.states() == ["completed", "failed", "failed", "completed", "pending"]
 
     run.ytdlp.plan({})
@@ -143,6 +143,12 @@ def test_lyrics_video_replaces_a_broken_one(run):
     run.write(entry(1))
     assert run()["success"] == 1
     assert run.ytdlp.calls() == ["video000001", "lyrics00001"]
+    assert load("youtube_playlists").get_video_ids(run.data) == ["lyrics00001"], "the YouTube playlist needs the one that works"
+
+    run.songs.joinpath("Song 1.mp3").unlink()
+    run.ytdlp.plan({})
+    assert run()["success"] == 1
+    assert load("youtube_playlists").get_video_ids(run.data) == ["video000001"], "it works again"
 
 
 def test_missing_artwork_is_fetched_next_time(run, web):

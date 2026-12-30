@@ -125,7 +125,7 @@ def test_only_the_cover_is_added(pipe):  # noqa: F811
     tags.delall("APIC")
     tags.add(TXXX(encoding=3, desc="MOOD", text="calm"))
     tags.save()
-    assert pipe.download(pipe.load("jazz")) | {"failed": 0} == {"success": 1, "failed": 0, "skipped": 1, "metadata_failed": 0}
+    assert pipe.download(pipe.load("jazz")) | {"failed": 0} == {"success": 1, "failed": 0, "skipped": 1, "unavailable": 0, "metadata_failed": 0}
     assert ID3(song).getall("APIC") and ID3(song).getall("TXXX:MOOD")
 
 

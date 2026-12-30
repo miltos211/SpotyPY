@@ -105,9 +105,12 @@ def add_video(youtube, playlist_id, video_id):
         return None
 
 def get_video_ids(entries):
-    """The videos found for the songs, in order. Songs without a video are left out"""
+    """
+    The videos found for the songs, in order. Songs without a video are left out.
+    If only another video of the song could be downloaded, it is that one
+    """
     return [
-        entry["youtube"]["id"]["videoId"]
+        (entry.get("download_state") or {}).get("replacement_video_id") or entry["youtube"]["id"]["videoId"]
         for entry in entries
         if entry.get("youtube") and entry["youtube"].get("id") and entry["youtube"]["id"].get("videoId")
     ]

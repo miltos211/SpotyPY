@@ -1,7 +1,7 @@
 """The user's playlists."""
 from spotyt.errors import SpotifyError
 from spotyt.log import get_logger
-from spotyt.spotify.api import read_items
+from spotyt.spotify.api import get_field, read_items
 from spotyt.spotify.utils import extract_playlist_id
 
 logger = get_logger("spotify_playlists")
@@ -16,13 +16,15 @@ def get_playlists(sp):
     return playlists
 
 def _to_playlist(item):
+    if item is None:  # Spotify sometimes leaves a gap
+        return None
     return {
         "name": item.get("name"),
         "id": item.get("id"),
-        "tracks": item["tracks"]["total"],
+        "tracks": (get_field(item, "items", "tracks") or {}).get("total", 0),
         "public": item.get("public"),
         "url": item["external_urls"]["spotify"],
-        "owner": item.get("owner", {}).get("display_name"),
+        "owner": (item.get("owner") or {}).get("display_name"),
         "snapshot_id": item.get("snapshot_id")
     }
 

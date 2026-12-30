@@ -57,7 +57,8 @@ def test_stopped_while_waiting_for_the_same_file(tmp_path, monkeypatch, song):
 @pytest.mark.parametrize("reason", ["timeout", "stop"])
 def test_everything_a_command_started_is_ended(tmp_path, reason):
     """Like the ffmpeg of yt-dlp"""
-    command = write_executable(tmp_path / "parent", f"(sleep 3; touch '{tmp_path}/late') & touch '{tmp_path}/started'; sleep 9")
+    command = write_executable(tmp_path / "parent", f"[ \"$1\" = warm-up ] && exit; (sleep 3; touch '{tmp_path}/late') & touch '{tmp_path}/started'; sleep 9")
+    process.subprocess.run([command, "warm-up"], check=True)  # macOS checks new programs first, which can take seconds
     stop = threading.Event()
     if reason == "stop":
         threading.Timer(1.5, stop.set).start()

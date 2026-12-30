@@ -39,7 +39,7 @@ def connect_youtube_music() -> YTMusic:
         raise YouTubeError(f"Can't reach YouTube Music: {e}") from e
 
 def search_music(yt: YTMusic, query: str, max_results: int = 5) -> List[Dict[str, Any]]:
-    """Search for songs, or for anything if there are none. Returns [] if the search fails"""
+    """Search for songs, or for anything if there are none. Raises YouTubeError if the search fails"""
     try:
         # Songs are more accurate than videos
         results = _request(yt.search, query, filter="songs", limit=max_results)
@@ -51,12 +51,11 @@ def search_music(yt: YTMusic, query: str, max_results: int = 5) -> List[Dict[str
         return results
 
     except Exception as e:
-        logger.error(f"YouTube Music search failed for '{query}': {type(e).__name__}: {e}")
         if len(query) > 100:
             logger.warning(f"Search query very long ({len(query)} chars) - may cause API issues")
         if not query.strip():
             logger.warning("Empty search query provided")
-        return []
+        raise YouTubeError(f"YouTube Music search failed for '{query}': {type(e).__name__}: {e}") from e
 
 def _request(func, query, **options):
     """Call YouTube Music, with a short pause between calls. All threads share the pause"""

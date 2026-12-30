@@ -38,12 +38,12 @@ def test_list(run):
 
 def test_run(run, tmp_path):
     code, shown = run("run", "jazz")
-    assert code == 0 and "Downloaded: 2, already there or skipped: 0, failed: 0" in shown
+    assert code == 0 and "Downloaded: 2, already there: 0, failed: 0" in shown
     assert files(tmp_path / "songs") == ["jazz/Song 1.mp3", "jazz/Song 2.mp3"]
     assert (tmp_path / "logs/spotyt.log").exists()
 
     code, shown = run("run", "jazz", "-t", "0")
-    assert code == 0 and "Continuing" in shown and "Downloaded: 0, already there or skipped: 2" in shown
+    assert code == 0 and "Continuing" in shown and "Downloaded: 0, already there: 2" in shown
     assert "Continuing" not in run("run", "jazz", "--fresh")[1]
 
 
@@ -73,7 +73,7 @@ def test_liked_songs(run, tmp_path):
     assert run("search", name)[0] == 0
     code, shown = run("run", "--liked-songs")
     assert code == 0 and "Downloaded: 2," in shown
-    assert "already there or skipped: 2" in run("run", "--liked-songs", "--fresh")[1]
+    assert "already there: 2" in run("run", "--liked-songs", "--fresh")[1]
 
 
 def test_status(run, tmp_path):

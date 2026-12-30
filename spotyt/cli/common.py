@@ -14,7 +14,9 @@ def show_playlists(playlists):
 
 def show_downloads(playlist, counts):
     """Returns False if there are no songs at all"""
-    logger.info(f"Downloaded: {counts['success']}, already there or skipped: {counts['skipped']}, failed: {counts['failed']}")
+    logger.info(f"Downloaded: {counts['success']}, already there: {counts['skipped']}, failed: {counts['failed']}")
+    if counts["unavailable"]:
+        logger.warning(f"No video, or it failed too often: {counts['unavailable']}")
     if counts["metadata_failed"]:
         logger.warning(f"Downloaded without tags: {counts['metadata_failed']}")
     logger.info(f"Songs: {playlist.songs_folder}")

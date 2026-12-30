@@ -1,4 +1,6 @@
 """Loading lists from Spotify page by page."""
+from functools import partial
+
 import spotipy
 
 from spotyt.errors import SpotifyError
@@ -20,21 +22,35 @@ def read_items(request, *args, limit, what, convert, hints=None):
     offset = 0
     while True:
         logger.debug(f"Spotify API call: {request.__name__}(limit={limit}, offset={offset})")
-        try:
-            page = request(*args, limit=limit, offset=offset)
-            items = [convert(item) for item in page.get("items", [])]
-            logger.debug(f"Spotify API success: got {len(items)} {what} (offset={offset})")
-        except spotipy.SpotifyException as e:
-            _log_api_error(e, hints or {})
-            raise SpotifyError(f"Spotify API: {e.reason}", e.http_status) from e
-        except Exception as e:
-            logger.debug("Exception details:", exc_info=True)
-            raise SpotifyError(f"Unexpected Spotify error: {type(e).__name__}: {e}") from e
-
+        items, has_more = _read_page(partial(request, *args, limit=limit, offset=offset), convert, hints or {})
+        logger.debug(f"Spotify API success: got {len(items)} {what} (offset={offset})")
         yield from (item for item in items if item is not None)
-        if not page.get("next"):
+        if not has_more:
             return
         offset += limit
+
+def _read_page(request, convert, hints):
+    """Returns (converted items, whether there are more pages)"""
+    try:
+        page = request()
+        return [convert(item) for item in get_field(page, "items") or []], bool(page.get("next"))
+    except SpotifyError:
+        raise
+    except spotipy.SpotifyException as e:
+        _log_api_error(e, hints)
+        raise SpotifyError(f"Spotify API: {e.reason}", e.http_status) from e
+    except Exception as e:
+        logger.debug("Exception details:", exc_info=True)
+        raise SpotifyError(f"Unexpected Spotify error: {type(e).__name__}: {e}") from e
+
+def get_field(data, *names):
+    """
+    The value of the first of these fields that has one. Spotify renames fields: the current name comes first.
+    Returns None if they are all empty. Raises SpotifyError if there are none, so that nothing gets lost unnoticed
+    """
+    if not any(name in data for name in names):
+        raise SpotifyError(f"Spotify's answer has an unknown format, there is no {' or '.join(names)}")
+    return next((data[name] for name in names if data.get(name) is not None), None)
 
 def _log_api_error(error, hints):
     logger.error(f"Spotify API error: HTTP {error.http_status} - {error.reason}")

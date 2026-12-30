@@ -194,57 +194,37 @@ def find_lyrics_video(song_name, artist_name, expected_duration=None, stop=None)
         return None
 
 def search_youtube_for_lyrics(query, expected_duration=None, stop=None):
-    """
-    Search YouTube for a specific query and return the best match video ID
-    This is a simplified version - you might want to use YouTube API for better results
-    """
+    """Returns the ID of the first lyrics video with about the expected length in seconds, or None"""
+    search_cmd = [
+        "yt-dlp",
+        "--get-id",
+        "--get-title",
+        "--get-duration",
+        f"ytsearch5:{query}",  # Search for top 5 results
+        "--no-warnings"
+    ]
     try:
-        # Use yt-dlp to search (this is a basic implementation)
-        search_cmd = [
-            "yt-dlp",
-            "--get-id",
-            "--get-title", 
-            "--get-duration",
-            f"ytsearch5:{query}",  # Search for top 5 results
-            "--no-warnings"
-        ]
-        
         result = run_command(search_cmd, LYRICS_SEARCH_TIMEOUT, stop)
-        
-        # Log search command output for debugging
-        if result.stderr.strip():
-            logger.debug(f"yt-dlp search stderr: {result.stderr.strip()}")
-        
-        if result.returncode == 0:
-            lines = result.stdout.strip().split('\n')
-            
-            # Parse the output (format: title, id, duration, title, id, duration, ...)
-            for i in range(0, len(lines), 3):
-                if i + 2 < len(lines):
-                    title = lines[i]
-                    video_id = lines[i + 1] if i + 1 < len(lines) else ""
-                    duration = lines[i + 2] if i + 2 < len(lines) else ""
-                    
-                    # Check if this looks like a lyrics video
-                    title_lower = title.lower()
-                    if any(word in title_lower for word in ['lyrics', 'lyric', 'official lyric']):
-                        # If we have expected duration, try to match it
-                        if expected_duration and duration:
-                            video_duration = parse_duration(duration)
-                            if video_duration and abs(video_duration - expected_duration) <= 30:  # 30 second tolerance
-                                return video_id
-                        else:
-                            return video_id
-            
-            # If no lyrics video found, return first result
-            if len(lines) >= 2:
-                return lines[1]  # First video ID (second line)
-                
-        return None
-        
     except Exception as e:
         logger.warning(f"Error searching YouTube for query '{query}': {e}")
         return None
+
+    if result.stderr.strip():
+        logger.debug(f"yt-dlp search stderr: {result.stderr.strip()}")
+    if result.returncode != 0:
+        return None
+    lines = result.stdout.strip().split('\n')  # title, ID, duration, title, ID, duration, ...
+    for title, video_id, duration in zip(lines[0::3], lines[1::3], lines[2::3]):
+        if "lyric" in title.lower() and _duration_fits(duration, expected_duration):
+            return video_id
+    return None
+
+def _duration_fits(duration, expected):
+    """Also if one of them is unknown"""
+    if not expected or not duration:
+        return True
+    seconds = parse_duration(duration)
+    return seconds is not None and abs(seconds - expected) <= 30
 
 def parse_duration(duration_str):
     """

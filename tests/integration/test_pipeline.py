@@ -71,7 +71,7 @@ def files(folder):
 def test_run(pipe, music, ytdlp_command, capsys):
     result, counts = pipe.run("jazz")
     assert files(pipe.folder) == ["out/jazz-enriched.json", "out/jazz.json", "songs/jazz/Song 1.mp3", "songs/jazz/Song 2.mp3"]
-    assert counts == {"success": 2, "failed": 0, "skipped": 0, "metadata_failed": 0}
+    assert counts == {"success": 2, "failed": 0, "skipped": 0, "unavailable": 0, "metadata_failed": 0}
     assert json.loads(result.enriched_file.read_text()) == result.songs
     assert [s["download_state"]["file_path"] for s in result.songs] == [str(result.songs_folder / f"Song {n}.mp3") for n in (1, 2)]
     assert capsys.readouterr().out == ""

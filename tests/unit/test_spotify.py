@@ -120,7 +120,35 @@ def test_track_format(source):
 
 @pytest.mark.parametrize("source", ["playlist", "liked"])
 def test_removed_songs_are_dropped(source):
-    assert len(GETTERS[source][0](FakeSpotify([{"track": None}, spotify_item(1), {}]))) == 1
+    assert len(GETTERS[source][0](FakeSpotify([{"track": None}, spotify_item(1), None]))) == 1
+
+
+@pytest.mark.parametrize("source", ["playlist", "liked"])
+def test_current_field_names(source):
+    """Spotify renamed "track" to "item" and, for playlists, "tracks" to "items". Both work"""
+    song = spotify_item(1)["track"]
+    for item in ({"item": song}, {"item": song, "track": None}, {"item": None, "track": song}):
+        assert GETTERS[source][0](FakeSpotify([item])) == [track(1)]
+    new = playlist(2)
+    new["items"] = new.pop("tracks")
+    assert playlists.get_playlists(FakeSpotify([new, None])) == playlists.get_playlists(FakeSpotify([playlist(2)]))
+
+
+def test_unknown_format_is_an_error(getter):
+    """Not an empty list, which would replace an earlier export"""
+    item = {key: value for key, value in getter[2](1).items() if key not in ("track", "tracks")}
+    with pytest.raises(SpotifyError, match="unknown format"):
+        getter[0](FakeSpotify([item]))
+    sp = FakeSpotify()
+    sp._page = lambda limit, offset: {"next": None}
+    with pytest.raises(SpotifyError, match="unknown format"):
+        getter[0](sp)
+
+
+def test_incomplete_song():
+    item = {"track": {"name": "Demo", "artists": [{"name": None}, {"name": "A"}], "album": None, "external_urls": None, "external_ids": None}}
+    song = tracks.get_liked_songs(FakeSpotify([item]))[0]
+    assert (song["name"], song["artists"], song["album"], song["isrc"], song["spotify_url"]) == ("Demo", ["A"], None, None, None)
 
 
 def test_invalid_playlist():

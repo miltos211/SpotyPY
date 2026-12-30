@@ -123,6 +123,14 @@ def _update_download_state(entry, status, error, file_path, delay_applied):
     
     return download_state
 
+def remember_replacement(entry, video_id):
+    """The video that was downloaded because the one found by the search doesn't work. None if that one works"""
+    with state_lock:
+        download_state = get_download_state(entry)
+        download_state.pop("replacement_video_id", None)
+        if video_id:
+            download_state["replacement_video_id"] = video_id
+
 def mark_existing_file(entry, file_path):
     """Record a file that is already on disk, without counting a download attempt"""
     with state_lock:

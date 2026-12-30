@@ -72,16 +72,17 @@ def _finish_all(finished, entries, json_path, on_progress):
     """
     Adds the tags and artwork of each download, and saves the progress. finished: yields (index, get_result).
     on_progress(done, total, entry) is called when nothing is left to do for a song.
-    Returns how many songs ended in each way. "metadata_failed": downloaded, but the tags or artwork are missing
+    Returns how many songs ended in each way. "skipped": already there. "unavailable": no video, or it failed too often.
+    "metadata_failed": downloaded, but the tags or artwork are missing
     """
-    results = {"success": 0, "failed": 0, "skipped": 0, "metadata_failed": 0}
+    results = {"success": 0, "failed": 0, "skipped": 0, "unavailable": 0, "metadata_failed": 0}
     for done, (index, get_result) in enumerate(finished, 1):
         result = _get_result(get_result, index, entries)
         if isinstance(result, dict):
             results[_add_metadata(index, len(entries), result)] += 1
         else:
-            results["skipped" if result == "skipped" else "failed"] += 1
-        if result != "skipped":
+            results[result if result in ("skipped", "unavailable") else "failed"] += 1
+        if result not in ("skipped", "unavailable"):
             _save_progress(entries, json_path)
         if on_progress:
             on_progress(done, len(entries), entries[index - 1])
@@ -112,6 +113,8 @@ def _get_result(get_result, index, entries):
         logger.info(f"✓ [{index}/{total}] Downloaded: {os.path.basename(result['file_path'])}")
     elif result == "skipped":
         logger.info(f"⚠ [{index}/{total}] Skipped")
+    elif result == "unavailable":
+        logger.warning(f"⚠ [{index}/{total}] No usable video")
     else:
         logger.debug(f"Song #{index}: {result}")
         logger.warning(f"✗ [{index}/{total}] Download failed")

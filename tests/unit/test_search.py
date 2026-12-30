@@ -99,8 +99,9 @@ def test_general_search_as_fallback():
 @pytest.mark.parametrize("message, hint", [
     ("HTTP 429", "rate limited"), ("quota gone", "rate limited"), ("401", "authentication failed"),
     ("Timeout", "timeout"), ("403", "forbidden"), ("weird", "Unknown")])
-def test_search_errors_give_no_results_and_a_hint(caplog, message, hint):
-    assert music.search_music(FakeMusic(error=RuntimeError(message)), "q" * 101) == []
+def test_search_errors_explain_the_problem(caplog, message, hint):
+    with pytest.raises(errors.YouTubeError, match=message):
+        music.search_music(FakeMusic(error=RuntimeError(message)), "q" * 101)
     assert hint in caplog.text
 
 
