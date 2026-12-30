@@ -12,7 +12,6 @@
 "spotyt/audio/tagger.py::tag_from_enriched" = 104
 "spotyt/audio/tagger.py::tag_mp3" = 220
 "spotyt/cli/download.py::run_cli_mode" = 72
-"spotyt/download/ytdlp.py::run_yt_dlp" = 157
 "tools/json_sync.py::sync_json_with_mp3s" = 102
 
 [complexity]
@@ -24,7 +23,6 @@
 "spotyt/audio/tagger.py::tag_mp3" = 51
 "spotyt/cli/download.py::main" = 11
 "spotyt/cli/search.py::run_interactive_mode" = 11
-"spotyt/download/ytdlp.py::run_yt_dlp" = 20
 "spotyt/download/ytdlp.py::search_youtube_for_lyrics" = 15
 "tools/json_sync.py::sync_json_with_mp3s" = 12
 
