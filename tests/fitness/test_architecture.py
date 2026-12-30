@@ -81,6 +81,14 @@ def test_every_dependency_is_declared():
     assert {PACKAGE_NAMES.get(name, name) for name in used} <= declared
 
 
+def test_the_command_is_installed():
+    """pip install -e . reads the same requirements.txt, and spotyt starts the right function"""
+    config = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    module, function = config["project"]["scripts"]["spotyt"].split(":")
+    assert module == MODULES["command"] and callable(getattr(load("command"), function))
+    assert config["tool"]["setuptools"]["dynamic"]["dependencies"] == {"file": ["requirements.txt"]}
+
+
 def test_only_the_downloader_runs_ytdlp():
     assert [m.name for m in modules() if '"yt-dlp"' in m.text] == ["spotyt/download/ytdlp.py"]
 

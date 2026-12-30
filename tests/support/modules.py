@@ -38,6 +38,7 @@ MODULES = {
     "songfiles": "spotyt.audio.files",
     "paths": "spotyt.cli.paths",
     "cli": "spotyt.cli.common",
+    "command": "spotyt.cli.main",
     "log": "spotyt.log",
     "config": "spotyt.config",
     "errors": "spotyt.errors",
