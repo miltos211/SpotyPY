@@ -71,14 +71,9 @@ def test_creates_output_folder(run, tmp_path):
     assert (tmp_path / "new" / "folder").is_dir()
 
 
-def test_finds_slightly_renamed_file(run, tmp_path):
-    run.creates = ["Song [abc].mp3"]
-    assert run.download()["path"] == str(tmp_path / "Song [abc].mp3")
-
-
-@pytest.mark.known_bug("a finished download without a file is matched to another song starting with the same words")
-def test_does_not_pick_up_another_song(run):
-    run.creates = ["Song of the Sea.mp3"]
+@pytest.mark.parametrize("other", ["Song of the Sea.mp3", "Song [Live].mp3"])
+def test_does_not_pick_up_another_song(run, other):
+    run.creates = [other]
     assert run.download()["status"] == 404
 
 

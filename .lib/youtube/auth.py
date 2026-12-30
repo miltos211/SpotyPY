@@ -16,6 +16,9 @@ load_dotenv()
 
 SCOPES = ["https://www.googleapis.com/auth/youtube"]
 
+def is_usable(creds):
+    return bool(creds and creds.valid)
+
 def get_youtube_client():
     """Authenticate via OAuth and return an authorized YouTube API client. Reuses token if available."""
     logger.debug("Initializing YouTube Data API client")
@@ -36,7 +39,7 @@ def get_youtube_client():
         logger.debug("No existing YouTube token found - will need OAuth authentication")
 
     # If no (valid) token, refresh or prompt login
-    if not creds or not creds.valid:
+    if not is_usable(creds):
         if creds and creds.expired and creds.refresh_token:
             logger.info("Refreshing expired YouTube credentials")
             try:
@@ -45,9 +48,8 @@ def get_youtube_client():
             except Exception as e:
                 logger.error(f"YouTube credential refresh failed: {type(e).__name__}: {e}")
                 logger.warning("Will attempt fresh OAuth authentication")
-                creds = None  # Force fresh auth
         
-        if not creds:  # Fresh auth needed
+        if not is_usable(creds):  # Fresh auth needed
             logger.info("Starting fresh YouTube OAuth authentication flow")
             # Validate environment variables
             client_id = os.getenv("YT_CLIENT_ID")

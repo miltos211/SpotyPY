@@ -150,8 +150,8 @@ def update_download_state(entry, status, error=None, file_path=None, delay_appli
 def _update_download_state(entry, status, error, file_path, delay_applied):
     download_state = initialize_download_state(entry)
     
-    # Update attempt count
-    download_state['attempt_count'] += 1
+    if status != 'skipped':  # skipping a song is not an attempt
+        download_state['attempt_count'] += 1
     download_state['last_attempt'] = time.strftime('%Y-%m-%d %H:%M:%S')
     
     # Update based on status

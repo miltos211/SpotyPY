@@ -59,10 +59,10 @@ def test_saved_token(google, creds, logins):
     assert len(google.logins) == logins
 
 
-@pytest.mark.known_bug("an invalid token that can't be refreshed is used anyway instead of logging in again")
 def test_unrefreshable_token(google):
     google.token.write_bytes(pickle.dumps(Credentials(valid=False)))
     assert auth.get_youtube_client()[2].valid
+    assert len(google.logins) == 1
 
 
 def test_corrupt_token_means_new_login(google):

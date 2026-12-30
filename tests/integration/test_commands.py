@@ -96,13 +96,12 @@ class TestSync:
         monkeypatch.setattr(load("json_sync_batch"), "sync_json_with_mp3s", lambda *a: 1 / 0)
         assert code("x.json", "songs") == 2
 
-    @pytest.mark.known_bug("an unreadable JSON is reported as 'all tracks synchronized'")
     def test_batch_with_broken_json(self, folder, monkeypatch):
         (folder / "x.json").write_text("{")
         monkeypatch.setattr("sys.argv", ["sync", "x.json", "songs"])
         with pytest.raises(SystemExit) as stop:
             load("json_sync_batch").main()
-        assert stop.value.code != 0
+        assert stop.value.code == 2, "resume_download.sh stops on 2"
 
     def test_menu(self, folder, answers, capsys):
         for replies in [("",), ("nope",), ("x.json", "", "n", "n"), ("x.json", "", "y"), ("x.json", "songs", "n", "y")]:

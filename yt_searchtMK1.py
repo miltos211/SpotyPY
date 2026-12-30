@@ -1,5 +1,6 @@
 import sys
 import os
+import re
 import json
 import time
 import subprocess
@@ -238,6 +239,8 @@ def create_youtube_metadata(yt_result: Dict[str, Any]) -> Dict[str, Any]:
                 'height': thumb_list[2].get('height', 360)
             }
     
+    artist = (yt_result.get('artists') or [{}])[0]
+    
     # Create YouTube API compatible structure
     youtube_data = {
         "kind": "youtube#searchResult",
@@ -248,11 +251,11 @@ def create_youtube_metadata(yt_result: Dict[str, Any]) -> Dict[str, Any]:
         },
         "snippet": {
             "publishedAt": "2024-01-01T00:00:00Z",  # Default date
-            "channelId": yt_result.get('artists', [{}])[0].get('id', 'unknown'),
+            "channelId": artist.get('id', 'unknown'),
             "title": yt_result.get('title', 'Unknown Title'),
             "description": f"Provided by YouTube Music API - {yt_result.get('title', '')}",
             "thumbnails": thumbnails,
-            "channelTitle": f"{yt_result.get('artists', [{}])[0].get('name', 'Unknown')} - Topic",
+            "channelTitle": f"{artist.get('name', 'Unknown')} - Topic",
             "liveBroadcastContent": "none",
             "publishTime": "2024-01-01T00:00:00Z"
         }
@@ -297,10 +300,10 @@ def build_search_query(track: Dict[str, Any]) -> str:
         return ""
     
     # Clean up track name (remove common suffixes that might hurt search)
-    clean_name = name
+    # Remaster: "- Remaster", "- 2011 Remaster", "- Remastered 2009", "- 2015 Remastered Version"
+    clean_name = re.sub(r" - (\d{4} )?Remaster(ed)?( Version)?( \d{4})?$", "", name)
     suffixes_to_remove = [
-        " - Remaster", " - 2005 Remaster", " - Radio Version",
-        " - Original Version", " - LP Mix", " - Extended Version"
+        " - Radio Version", " - Original Version", " - LP Mix", " - Extended Version"
     ]
     
     for suffix in suffixes_to_remove:
@@ -317,6 +320,24 @@ def build_search_query(track: Dict[str, Any]) -> str:
     
     return query.strip()
 
+def enriched_entry(track: Dict[str, Any], youtube: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """One song in the enriched JSON. youtube is None if there is no match"""
+    return {
+        "spotify": track,
+        "youtube": youtube,
+        "download_state": {
+            "status": "pending",
+            "attempt_count": 0,
+            "failure_count": 0,
+            "last_error": None,
+            "last_attempt": None,
+            "delays_applied": [],
+            "file_path": None,
+            "file_size": None,
+            "completed_at": None
+        }
+    }
+
 def enrich_track_with_youtube(yt: YTMusic, track: Dict[str, Any], index: int, total: int) -> Dict[str, Any]:
     """Enrich a single track with YouTube data (thread-safe)"""
     
@@ -326,42 +347,14 @@ def enrich_track_with_youtube(yt: YTMusic, track: Dict[str, Any], index: int, to
     query = build_search_query(track)
     if not query:
         logger.warning(f"    Could not build search query")
-        return {
-            "spotify": track,
-            "youtube": None,
-            "download_state": {
-                "status": "pending",
-                "attempt_count": 0,
-                "failure_count": 0,
-                "last_error": None,
-                "last_attempt": None,
-                "delays_applied": [],
-                "file_path": None,
-                "file_size": None,
-                "completed_at": None
-            }
-        }
+        return enriched_entry(track)
     
     # Search YouTube Music
     search_results = search_youtube_music(yt, query, max_results=3)
     
     if not search_results:
         logger.warning(f"    No results found")
-        return {
-            "spotify": track,
-            "youtube": None,
-            "download_state": {
-                "status": "pending",
-                "attempt_count": 0,
-                "failure_count": 0,
-                "last_error": None,
-                "last_attempt": None,
-                "delays_applied": [],
-                "file_path": None,
-                "file_size": None,
-                "completed_at": None
-            }
-        }
+        return enriched_entry(track)
     
     # Take the first (best) result
     best_result = search_results[0]
@@ -373,38 +366,10 @@ def enrich_track_with_youtube(yt: YTMusic, track: Dict[str, Any], index: int, to
         video_id = youtube_metadata["id"]["videoId"]
         logger.info(f"    Found: {best_result.get('title')} (ID: {video_id})")
         
-        return {
-            "spotify": track,
-            "youtube": youtube_metadata,
-            "download_state": {
-                "status": "pending",
-                "attempt_count": 0,
-                "failure_count": 0,
-                "last_error": None,
-                "last_attempt": None,
-                "delays_applied": [],
-                "file_path": None,
-                "file_size": None,
-                "completed_at": None
-            }
-        }
+        return enriched_entry(track, youtube_metadata)
     else:
         logger.error(f"    Failed to process result")
-        return {
-            "spotify": track,
-            "youtube": None,
-            "download_state": {
-                "status": "pending",
-                "attempt_count": 0,
-                "failure_count": 0,
-                "last_error": None,
-                "last_attempt": None,
-                "delays_applied": [],
-                "file_path": None,
-                "file_size": None,
-                "completed_at": None
-            }
-        }
+        return enriched_entry(track)
 
 def enrich_track_worker(args):
     """Worker function for threading - processes a single track"""
@@ -436,11 +401,7 @@ def enrich_tracks_with_youtube_music_threaded(tracks: List[Dict[str, Any]], yt: 
                 results[index] = result
             except Exception as e:
                 logger.error(f"Exception processing track {index}: {e}")
-                # Create a failed result
-                results[index] = {
-                    "spotify": tracks[index-1],
-                    "youtube": None
-                }
+                results[index] = enriched_entry(tracks[index-1])
     
     # Convert results dict back to ordered list
     enriched_tracks = [results[i] for i in range(1, total + 1)]
@@ -454,8 +415,11 @@ def enrich_tracks_with_youtube_music_sequential(tracks: List[Dict[str, Any]], yt
     total = len(tracks)
     
     for i, track in enumerate(tracks, 1):
-        enriched_track = enrich_track_with_youtube(yt, track, i, total)
-        enriched_tracks.append(enriched_track)
+        try:
+            enriched_tracks.append(enrich_track_with_youtube(yt, track, i, total))
+        except Exception as e:
+            logger.error(f"Exception processing track {i}: {e}")
+            enriched_tracks.append(enriched_entry(track))
         
         # Small delay to be respectful to the service
         if i < total:

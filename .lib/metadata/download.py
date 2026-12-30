@@ -162,17 +162,9 @@ def run_yt_dlp_with_context(video_url, output_dir, audio_format="mp3", audio_qua
                 expected_file = f"{custom_filename}.{audio_format}"
                 file_path = os.path.join(output_dir, expected_file)
                 
-                if os.path.exists(file_path):
-                    # File exists as expected
-                    pass
-                else:
-                    # Fallback: search for the file in case yt-dlp modified the name
-                    files = os.listdir(output_dir)
-                    matching_files = [f for f in files if f.startswith(custom_filename) and f.endswith(f'.{audio_format}')]
-                    if matching_files:
-                        file_path = os.path.join(output_dir, matching_files[0])
-                    else:
-                        return {"status": 404, "error": f"Expected file {expected_file} not found after download"}
+                # Don't guess by similar names: that could be another song
+                if not os.path.exists(file_path):
+                    return {"status": 404, "error": f"Expected file {expected_file} not found after download"}
             else:
                 # Legacy mode: find most recent file (race condition prone)
                 files = os.listdir(output_dir)

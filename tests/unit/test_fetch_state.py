@@ -52,7 +52,6 @@ def test_problem_songs(failures, attempts, skip):
     assert fetch.should_skip_problem_song({"failure_count": failures, "attempt_count": attempts}) is skip
 
 
-@pytest.mark.known_bug("skipping counts as an attempt, so a song that always fails is retried on every second run")
 def test_skipping_is_not_an_attempt():
     state = fetch.update_download_state(entry(1, state={"failure_count": 3, "attempt_count": 3}), "skipped")
     assert state["attempt_count"] == 3

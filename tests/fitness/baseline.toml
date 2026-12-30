@@ -1,24 +1,24 @@
 # Known debt. Lower it with: python -m tests.fitness.ratchet
 
 [file_lines]
-".lib/metadata/download.py" = 387
+".lib/metadata/download.py" = 379
 ".lib/metadata/tagger.py" = 413
 ".lib/utils/paths.py" = 311
 "dashboard.py" = 411
 "spoty_exporter_MK1.py" = 328
 "yt_FetchMK1.py" = 920
 "yt_PushMK1.py" = 337
-"yt_searchtMK1.py" = 709
+"yt_searchtMK1.py" = 673
 
 [function_lines]
-".debug/json_sync.py::sync_json_with_mp3s" = 103
-".lib/metadata/download.py::run_yt_dlp_with_context" = 165
+".debug/json_sync.py::sync_json_with_mp3s" = 102
+".lib/metadata/download.py::run_yt_dlp_with_context" = 157
 ".lib/metadata/tagger.py::tag_from_enriched" = 105
 ".lib/metadata/tagger.py::tag_mp3" = 224
 ".lib/spotify/playlist_tracks.py::get_liked_songs" = 94
 ".lib/spotify/playlist_tracks.py::get_tracks_from_playlist" = 83
 ".lib/spotify/playlists.py::get_user_playlists" = 79
-".lib/youtube/auth.py::get_youtube_client" = 82
+".lib/youtube/auth.py::get_youtube_client" = 81
 "dashboard.py::create_playlist_page" = 113
 "dashboard.py::download_audio_page" = 72
 "dashboard.py::export_spotify_page" = 69
@@ -30,7 +30,6 @@
 "yt_FetchMK1.py::process_songs_threaded" = 151
 "yt_FetchMK1.py::run_cli_mode" = 72
 "yt_PushMK1.py::run_cli_mode" = 65
-"yt_searchtMK1.py::enrich_track_with_youtube" = 88
 "yt_searchtMK1.py::rate_limited_request" = 62
 "yt_searchtMK1.py::run_cli_mode" = 80
 "yt_searchtMK1.py::run_interactive_mode" = 79
@@ -38,7 +37,7 @@
 
 [complexity]
 ".debug/json_sync.py::sync_json_with_mp3s" = 12
-".lib/metadata/download.py::run_yt_dlp_with_context" = 24
+".lib/metadata/download.py::run_yt_dlp_with_context" = 20
 ".lib/metadata/download.py::search_youtube_for_lyrics" = 15
 ".lib/metadata/tagger.py::tag_from_enriched" = 26
 ".lib/metadata/tagger.py::tag_mp3" = 52
@@ -46,7 +45,7 @@
 ".lib/spotify/playlist_tracks.py::get_tracks_from_playlist" = 16
 ".lib/spotify/playlists.py::get_user_playlists" = 12
 ".lib/utils/songfiles.py::check_song_file" = 13
-".lib/youtube/auth.py::get_youtube_client" = 16
+".lib/youtube/auth.py::get_youtube_client" = 15
 "dashboard.py::create_playlist_page" = 22
 "dashboard.py::download_audio_page" = 12
 "dashboard.py::search_youtube_page" = 15
@@ -70,7 +69,7 @@
 
 [script_prints]
 ".debug/json_cleaner.py" = 3
-".debug/json_sync.py" = 27
+".debug/json_sync.py" = 26
 ".debug/json_sync_batch.py" = 14
 "spoty_exporter_MK1.py" = 7
 "yt_FetchMK1.py" = 25

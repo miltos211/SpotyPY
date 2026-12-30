@@ -265,9 +265,8 @@ create_youtube_playlist() {
     if [[ $REPLY =~ ^[Yy]$ ]]; then
         local input_file="$ENRICHED_JSON"
         local log_flags=$(get_log_flags)
-        python yt_PushMK1.py -i "$input_file" -t "$playlist_name" -p "private" $log_flags
-        
-        if [[ $? -eq 0 ]]; then
+        # Inside "if", so that set -e doesn't stop the script when this fails
+        if python yt_PushMK1.py -i "$input_file" -t "$playlist_name" -p "private" $log_flags; then
             print_success "YouTube playlist created successfully"
         else
             print_warning "Failed to create YouTube playlist (this is optional)"

@@ -40,8 +40,7 @@ def sync_json_with_mp3s(json_path: str, songs_dir: str, dry_run: bool = False) -
         with open(json_path, 'r', encoding='utf-8') as f:
             data = json.load(f)
     except Exception as e:
-        print(f"Failed to load JSON: {e}")
-        return {}
+        raise ValueError(f"Failed to load JSON: {e}") from e
     
     filenames = assign_filenames(data)
     

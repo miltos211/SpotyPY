@@ -135,11 +135,11 @@ def test_failed_step_stops_the_run(shell, monkeypatch, step):
     assert shell.result.returncode != 0 and "completed successfully" not in shell.result.stdout
 
 
-@pytest.mark.known_bug("when the optional YouTube playlist fails, the script stops without the warning it was meant to show")
 def test_failed_push_is_only_a_warning(shell, monkeypatch):
     monkeypatch.setenv("FAIL", "push")
     shell.run("Mix", stdin="y")
     assert shell.result.returncode == 0
+    assert "this is optional" in shell.result.stdout and "completed successfully" in shell.result.stdout
 
 
 def test_missing_packages(shell, monkeypatch):

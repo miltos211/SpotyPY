@@ -52,9 +52,9 @@ def test_query(name, artists, query):
     assert search.build_search_query({"name": name, "artists": artists}) == query
 
 
-@pytest.mark.known_bug("only the 2005 remaster suffix is removed, not other years")
-def test_query_removes_any_remaster_year():
-    assert search.build_search_query({"name": "Song - 2011 Remaster", "artists": ["A"]}) == "A Song"
+@pytest.mark.parametrize("suffix", ["2011 Remaster", "Remastered", "Remastered 2009", "2015 Remastered Version"])
+def test_query_removes_any_remaster_year(suffix):
+    assert search.build_search_query({"name": f"Song - {suffix}", "artists": ["A"]}) == "A Song"
 
 
 def test_query_keeps_remix():
@@ -83,7 +83,6 @@ def test_metadata_from_other_id_field():
     assert search.create_youtube_metadata({"videoId": None}) is None
 
 
-@pytest.mark.known_bug("a result with an empty artist list raises IndexError")
 def test_metadata_without_artists():
     assert search.create_youtube_metadata(hit(artists=[]))
 
@@ -151,15 +150,16 @@ def test_order_and_pairing(enrich):
 
 
 def test_one_bad_track_does_not_stop_threads():
-    yt = FakeMusic(songs=lambda query: [hit(artists=[] if "Song 1" in query else [{"name": "A"}])])
+    yt = FakeMusic(songs=lambda query: [hit(thumbnails=[{}] if "Song 1" in query else [])])
     result = ENRICHERS["threaded"]([track(1), track(2)], yt)
     assert [bool(r["youtube"]) for r in result] == [False, True]
 
 
-@pytest.mark.known_bug("without threads, one bad search result stops the whole run and nothing is saved")
 def test_one_bad_track_does_not_stop_sequential():
-    yt = FakeMusic(songs=lambda query: [hit(artists=[] if "Song 1" in query else [{"name": "A"}])])
-    assert len(ENRICHERS["sequential"]([track(1), track(2)], yt)) == 2
+    yt = FakeMusic(songs=lambda query: [hit(thumbnails=[{}] if "Song 1" in query else [])])
+    result = ENRICHERS["sequential"]([track(1), track(2)], yt)
+    assert [bool(r["youtube"]) for r in result] == [False, True]
+    assert result[0]["download_state"] == FRESH_STATE
 
 
 def cli(monkeypatch, *argv):
