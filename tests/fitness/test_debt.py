@@ -49,9 +49,9 @@ def duplicate_functions():
 
 
 def unused_modules():
-    """Library modules that no command or tool reaches"""
+    """Library modules that no command, tool or Pipeline reaches"""
     graph = import_graph()
-    reached, todo = set(), [import_name(m) for m in modules() if m not in library()]
+    reached, todo = set(), [import_name(m) for m in modules() if m not in library() or m.layer == "pipeline"]
     while todo:
         name = todo.pop()
         if name not in reached:

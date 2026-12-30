@@ -17,6 +17,8 @@ MODULES = {
     "fetch": "spotyt.cli.download",
     "push": "spotyt.cli.push",
     # Library
+    "pipeline": "spotyt.pipeline",
+    "models": "spotyt.models",
     "spotify_auth": "spotyt.spotify.auth",
     "spotify_api": "spotyt.spotify.api",
     "spotify_playlists": "spotyt.spotify.playlists",

@@ -18,10 +18,13 @@ class Module:
 
     @property
     def layer(self):
-        """entry (commands users run), tools, cli, core (files directly in spotyt/), or the library folder, e.g. spotify"""
+        """entry (commands users run), tools, cli, pipeline (what `from spotyt import ...` offers), core (other files
+        directly in spotyt/), or the library folder, e.g. spotify"""
         parts = self.path.relative_to(ROOT).parts
         if len(parts) == 1:
             return "entry"
+        if parts[0] == "spotyt" and parts[1] in ("__init__.py", "pipeline.py"):
+            return "pipeline"
         return "tools" if parts[0] in ("tools", ".debug") else "core" if len(parts) == 2 else parts[1]
 
     @functools.cached_property

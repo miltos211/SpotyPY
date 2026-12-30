@@ -12,7 +12,8 @@ from tests.support.data import entry
 from tests.support.modules import IMPORT_PATHS, MODULES, ROOT, SCRIPTS, load
 
 # Which library folders each one may use
-ALLOWED = {"core": set(), "spotify": {"core"}, "audio": {"core"}, "youtube": {"core"}, "download": {"core", "audio"}}
+ALLOWED = {"core": set(), "spotify": {"core"}, "audio": {"core"}, "youtube": {"core"}, "download": {"core", "audio"},
+           "pipeline": {"core", "spotify", "youtube", "download"}}
 
 # Outside libraries and the only places that may use them
 OWNERS = {
@@ -43,6 +44,13 @@ def test_layers(module):
     layers = {import_name(m): m.layer for m in modules()}
     used = {layers[name] for name in import_graph()[import_name(module)]} - {module.layer}
     assert used <= ALLOWED[module.layer]
+
+
+def test_pipeline_is_loaded_when_used():
+    """Importing one part doesn't load the others and their outside libraries"""
+    code = "import sys, spotyt.store; print('spotyt.pipeline' in sys.modules, 'spotipy' in sys.modules); from spotyt import Pipeline"
+    result = subprocess.run([sys.executable, "-c", code], cwd=ROOT, check=True, capture_output=True, text=True)
+    assert result.stdout.split() == ["False", "False"]
 
 
 def test_no_import_cycles():

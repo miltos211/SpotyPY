@@ -46,8 +46,8 @@ def download_pool(max_workers, shared_context, save_progress):
     finally:
         executor.shutdown(wait=True)
 
-def download_threaded(entries, output_dir, max_workers=DEFAULT_THREADS, json_path=None):
-    """Download several songs at the same time, then add tags and artwork one by one"""
+def download_threaded(entries, output_dir, max_workers=DEFAULT_THREADS, json_path=None, on_progress=None):
+    """Download several songs at the same time, then add tags and artwork one by one. on_progress(done, total, entry)"""
     shared_context = create_shared_context(entries, max_workers)
     _log_songs(entries)
 
@@ -63,15 +63,14 @@ def download_threaded(entries, output_dir, max_workers=DEFAULT_THREADS, json_pat
     with download_pool(max_workers, shared_context, save_progress) as executor:
         futures = {executor.submit(download_song, (index, entry, total, output_dir, shared_context)): index
                    for index, entry in enumerate(entries, 1)}
-        for future in as_completed(futures):
+        for done, future in enumerate(as_completed(futures), 1):
             index = futures[future]
             result = _get_result(future, index, entries)
             if isinstance(result, dict):
                 downloaded.append((index, result))
             else:
                 results["skipped" if result == "skipped" else "failed"] += 1
-            if result != "skipped":
-                save_progress()
+            _finish_song(entries, index, result, done, json_path, on_progress)
 
     if json_path:
         _save_after_downloads(entries, json_path)
@@ -111,6 +110,13 @@ def _get_result(future, index, entries):
         logger.warning(f"✗ [{index}/{total}] Download failed")
     return result
 
+def _finish_song(entries, index, result, done, json_path, on_progress):
+    """Saves the progress and reports it"""
+    if json_path and result != "skipped":
+        _save(entries, json_path)
+    if on_progress:
+        on_progress(done, len(entries), entries[index - 1])
+
 def _add_metadata(index, total, song):
     """Returns "success" or "metadata_failed" """
     name = os.path.basename(song["file_path"])
@@ -149,8 +155,8 @@ def _save_final_state(entries, json_path):
     count = Counter(entry['download_state']['status'] for entry in entries)
     logger.info(f"JSON state summary - Completed: {count['completed']}, Failed: {count['failed']}, Skipped: {count['skipped']}")
 
-def download_sequential(entries, output_dir, json_path=None):
-    """Process songs sequentially (original method)"""
+def download_sequential(entries, output_dir, json_path=None, on_progress=None):
+    """Process songs sequentially (original method). on_progress(done, total, entry)"""
     logger.debug("Starting sequential processing")
     
     total = len(entries)
@@ -175,8 +181,7 @@ def download_sequential(entries, output_dir, json_path=None):
         else:
             failed += 1
 
-        if json_path and result != "skipped":
-            _save(entries, json_path)
+        _finish_song(entries, i, result, i, json_path, on_progress)
 
     # Skipped songs may have updated state too
     if json_path:
