@@ -1,0 +1,62 @@
+"""The songs of a playlist, and the user's liked songs."""
+import os
+from datetime import datetime
+from itertools import islice
+
+from spotyt.config import OUT_FOLDER
+from spotyt.errors import SpotifyError
+from spotyt.log import get_logger
+from spotyt.spotify.api import get_field, read_items
+from spotyt.spotify.utils import extract_playlist_id
+
+logger = get_logger("spotify_tracks")
+
+def get_playlist_tracks(sp, playlist_input):
+    """All songs of a playlist (URL or ID). Raises SpotifyError"""
+    playlist_id = extract_playlist_id(playlist_input)
+    if not playlist_id:
+        raise SpotifyError("Invalid playlist input")
+
+    logger.debug(f"Fetching tracks from playlist: playlist_id={playlist_id}")
+    tracks = list(read_items(sp.playlist_items, playlist_id, limit=100, what="items", convert=_read_track, hints={
+        404: f"Playlist not found: {playlist_id}",
+        403: f"Access denied to playlist: {playlist_id} (may be private)"}))
+    logger.info(f"Successfully fetched {len(tracks)} tracks from Spotify playlist")
+    return tracks
+
+def get_liked_songs(sp, limit=None):
+    """The user's liked songs, newest first: all, or only the first ones. Raises SpotifyError"""
+    logger.debug("Fetching liked songs from Spotify library")
+    songs = read_items(sp.current_user_saved_tracks, limit=50, what="liked songs", convert=_read_track,  # 50 is Spotify's maximum
+                       hints={403: "Access denied to liked songs - check 'user-library-read' scope"})
+    tracks = list(islice(songs, max(limit, 0) if limit else None))
+    logger.info(f"Successfully fetched {len(tracks)} liked songs from Spotify")
+    return tracks
+
+def _read_track(item):
+    """Returns None for removed songs"""
+    track = get_field(item, "item", "track") if item is not None else None
+    return _to_track(track) if track else None
+
+def _to_track(track):
+    """The fields every later step depends on"""
+    album = track.get("album") or {}
+    return {
+        "name": track.get("name"),
+        "artists": [artist["name"] for artist in track.get("artists") or [] if artist.get("name")],
+        "album": album.get("name"),
+        "release_date": album.get("release_date"),
+        "explicit": track.get("explicit"),
+        "track_number": track.get("track_number"),
+        "disc_number": track.get("disc_number"),
+        "duration_ms": track.get("duration_ms"),
+        "spotify_url": (track.get("external_urls") or {}).get("spotify"),
+        "id": track.get("id"),
+        "isrc": (track.get("external_ids") or {}).get("isrc")
+    }
+
+def liked_songs_path(base_dir=OUT_FOLDER):
+    """Returns (folder, file) for today's export: liked_songs_DD-MM-YY/liked_songs_DD-MM-YY.json"""
+    name = f"liked_songs_{datetime.now().strftime('%d-%m-%y')}"
+    folder = os.path.join(base_dir, name)
+    return folder, os.path.join(folder, f"{name}.json")

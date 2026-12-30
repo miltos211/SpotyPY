@@ -1,0 +1,62 @@
+name: Tests
+# Runs on version tags, such as v1.0.1 or v1.0.1-rc.1, and on merges into main.
+# A merge is skipped if exactly the same code already passed, for example as a tagged candidate.
+# The macOS tests are a workflow of their own (tests-macos.yml). This one waits for them: if they fail, it fails.
+# If GitHub has no free Mac, that is only a warning.
+on:
+  push:
+    tags: ["v*"]
+    branches: [main]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      needed: ${{ steps.compare.outputs.needed }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: compare
+        name: Did this exact code already pass?
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          needed=true
+          if [[ "$GITHUB_REF_TYPE" == branch ]]; then
+            # Compares the files, not the commit, so merge, squash and rebase all work
+            for sha in $(gh run list --workflow tests.yml --status success --limit 50 --json headSha --jq '.[].headSha' || true); do
+              if git diff --quiet "$sha" HEAD 2>/dev/null; then
+                echo "Same code as $sha, which already passed"
+                needed=false
+                break
+              fi
+            done
+          fi
+          echo "needed=$needed" >> "$GITHUB_OUTPUT"
+  test:
+    needs: check
+    if: needs.check.outputs.needed == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - run: python -m pytest --cov
+  macos:
+    needs: check
+    if: needs.check.outputs.needed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - name: Did the macOS tests pass?
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/macos_result.sh

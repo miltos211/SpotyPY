@@ -22,7 +22,7 @@ share/python-wheels/
 *.egg
 MANIFEST
 
-# Virtual environments
+# venv
 .env
 .venv
 env/
@@ -47,7 +47,7 @@ venv.bak/
 ehthumbs.db
 Thumbs.db
 
-# Project-specific files and directories
+# Project
 claude.md
 logs/
 out/
@@ -58,61 +58,60 @@ example/
 old_scripts/
 .cache
 .claude/
-.debug/
 .python-version
 common-issues-and-solutions-in-yt-dlp
 
-# Development files
+# Notes
 todo.txt
 notes.txt
 *.bak
 *.backup
 changes.md
+.review/
 
-# Spotify credentials (if any)
+# Logins
 .env
 *.env
 client_secret.json
 spotify_credentials.json
-
-# YouTube Music credentials
+token.pickle
+token.json
 oauth.json
 browser.json
 
-# Temporary files
+# Temp
 *.tmp
 *.temp
 *.log
 *.part
 *.ytdl
-
-# YouTube-dlp temporary files
 *.webm.part
 *.mp4.part
 *.f*-*.webm
 *.f*-*.mp4
 
-# Python token files (OAuth)
-token.pickle
-token.json
-
-# Audio files (in case they end up in project root)
+# Audio
 *.mp3
 *.wav
 *.flac
 *.m4a
 *.ogg
 
-# JSON output files (playlist exports)
+# JSON
 *.json
 !requirements.json
 !package.json
 
-# Screenshots and images (unless needed)
+# Images
 *.png
 *.jpg
 *.jpeg
 *.gif
 !logo.*
 !icon.*
-.lib/youtube/token.pickle
+
+# Tests
+.pytest_cache/
+.hypothesis/
+.coverage*
+htmlcov/

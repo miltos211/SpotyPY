@@ -7,22 +7,23 @@ Thank you for your interest in contributing to SpotifyToYT!
 1. Fork the repository
 2. Clone your fork locally
 3. Create a virtual environment: `python -m venv .venv`
-4. Install dependencies: `pip install -r requirements.txt`
+4. Install the project and its dependencies: `pip install -e .`
 5. Create a feature branch: `git checkout -b feature-name`
 
 ## Development Setup
 
 ### Prerequisites
 - Python 3.11+
-- Node.js
+- Node.js and ffmpeg
 - yt-dlp
 - Spotify API credentials
 
 ### Running Tests
 ```bash
-# Add test commands here when tests are implemented
+pip install -r requirements-dev.txt
 python -m pytest
 ```
+See [tests/README.md](tests/README.md) for the fitness functions and the known-bug tests.
 
 ### Code Style
 - Follow PEP 8 guidelines

@@ -1,0 +1,35 @@
+# Known debt. Lower it with: python -m tests.fitness.ratchet
+
+[file_lines]
+"spotyt/audio/tagger.py" = 411
+
+[function_lines]
+"spotyt/audio/tagger.py::tag_from_enriched" = 102
+"spotyt/audio/tagger.py::tag_mp3" = 213
+
+[complexity]
+"spotyt/audio/tagger.py::tag_from_enriched" = 25
+"spotyt/audio/tagger.py::tag_mp3" = 50
+
+[library_prints]
+
+[script_prints]
+"tools/json_cleaner.py" = 3
+"tools/json_sync.py" = 23
+"tools/json_sync_batch.py" = 14
+
+[library_prompts]
+
+[library_exits]
+
+[bare_excepts]
+
+[path_hacks]
+"tools/json_sync.py" = 1
+"tools/json_sync_batch.py" = 1
+
+[duplicate_functions]
+
+[unused_modules]
+
+[hidden_files]

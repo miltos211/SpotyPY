@@ -1,0 +1,65 @@
+"""
+Where each part of the project lives. Tests ask for parts by role, so when files
+move during the restructure only this file changes.
+"""
+import importlib
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+IMPORT_PATHS = [ROOT]
+
+MODULES = {
+    # Library
+    "pipeline": "spotyt.pipeline",
+    "models": "spotyt.models",
+    "spotify_auth": "spotyt.spotify.auth",
+    "spotify_api": "spotyt.spotify.api",
+    "spotify_playlists": "spotyt.spotify.playlists",
+    "spotify_tracks": "spotyt.spotify.tracks",
+    "finder": "spotyt.spotify.finder",
+    "spotify_utils": "spotyt.spotify.utils",
+    "youtube_auth": "spotyt.youtube.auth",
+    "youtube_playlists": "spotyt.youtube.playlists",
+    "store": "spotyt.store",
+    "botguard": "spotyt.download.botguard",
+    "process": "spotyt.download.process",
+    "threads": "spotyt.threads",
+    "worker": "spotyt.download.worker",
+    "pool": "spotyt.download.pool",
+    "music": "spotyt.youtube.music",
+    "candidates": "spotyt.youtube.candidates",
+    "matching": "spotyt.youtube.matching",
+    "ytdlp": "spotyt.download.ytdlp",
+    "tagger": "spotyt.audio.tagger",
+    "artwork": "spotyt.audio.artwork",
+    "songfiles": "spotyt.audio.files",
+    "cli": "spotyt.cli.common",
+    "menu": "spotyt.cli.menu",
+    "command": "spotyt.cli.main",
+    "logins": "spotyt.logins",
+    "songs": "spotyt.songs",
+    "recognize": "spotyt.recognize",
+    "locks": "spotyt.locks",
+    "names": "spotyt.names",
+    "log": "spotyt.log",
+    "config": "spotyt.config",
+    "errors": "spotyt.errors",
+    # Tools
+    "json_sync": "tools.json_sync",
+    "json_sync_batch": "tools.json_sync_batch",
+    "json_cleaner": "tools.json_cleaner",
+}
+
+TOOLS = ROOT / "tools"
+
+
+def add_import_paths():
+    for path in IMPORT_PATHS:
+        if str(path) not in sys.path:
+            sys.path.insert(0, str(path))
+
+
+def load(role):
+    return importlib.import_module(MODULES[role])

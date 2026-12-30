@@ -1,0 +1,202 @@
+"""Finds the YouTube video for each Spotify track."""
+import copy
+import re
+import time
+from threading import Event
+from typing import Any, Dict, List, Optional
+
+from ytmusicapi import YTMusic
+
+from spotyt.config import DEFAULT_THREADS, PAUSE_BETWEEN_SEARCHES
+from spotyt.errors import YouTubeError
+from spotyt.log import get_logger
+from spotyt.recognize import recording_id
+from spotyt.store import get_download_state
+from spotyt.threads import as_finished, worker_pool
+from spotyt.youtube.candidates import best_video
+from spotyt.youtube.music import search_music
+
+logger = get_logger("matching")
+
+MAX_CANDIDATES = 5  # YouTube sorts them, so later ones are rarely better
+
+def build_search_query(track: Dict[str, Any]) -> str:
+    """Build search query from Spotify track data"""
+    name = track.get('name', '')
+    artists = track.get('artists', [])
+    
+    if not name:
+        return ""
+    
+    # Clean up track name (remove common suffixes that might hurt search)
+    # Remaster: "- Remaster", "- 2011 Remaster", "- Remastered 2009", "- 2015 Remastered Version"
+    clean_name = re.sub(r" - (\d{4} )?Remaster(ed)?( Version)?( \d{4})?$", "", name)
+    suffixes_to_remove = [
+        " - Radio Version", " - Original Version", " - LP Mix", " - Extended Version"
+    ]
+    
+    for suffix in suffixes_to_remove:
+        if clean_name.endswith(suffix):
+            clean_name = clean_name[:-len(suffix)]
+            break
+    
+    # Build query: "Artist Song"
+    if artists and len(artists) > 0:
+        primary_artist = artists[0]
+        query = f"{primary_artist} {clean_name}"
+    else:
+        query = clean_name
+    
+    return query.strip()
+
+def to_youtube_format(result: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """
+    Convert a YouTube Music result to the format of the YouTube Data API, which the later steps expect.
+
+    Returns None if the result has no video ID
+    """
+    video_id = _video_id(result)
+    if not video_id:
+        return None
+
+    artist = (result.get('artists') or [{}])[0]
+    return {
+        "kind": "youtube#searchResult",
+        "etag": f"ytmusic_{video_id}",  # Fake etag
+        "id": {
+            "kind": "youtube#video",
+            "videoId": video_id
+        },
+        "snippet": {
+            "publishedAt": "2024-01-01T00:00:00Z",  # Default date
+            "channelId": artist.get('id', 'unknown'),
+            "title": result.get('title', 'Unknown Title'),
+            "description": f"Provided by YouTube Music API - {result.get('title', '')}",
+            "thumbnails": _thumbnails(result),
+            "channelTitle": f"{artist.get('name', 'Unknown')} - Topic",
+            "liveBroadcastContent": "none",
+            "publishTime": "2024-01-01T00:00:00Z"
+        }
+    }
+
+def _video_id(result):
+    return next((result[key] for key in ('videoId', 'id') if isinstance(result.get(key), str)), None)
+
+def _thumbnails(result):
+    sizes = [("default", 120, 90), ("medium", 320, 180), ("high", 480, 360)]  # used if the size is missing
+    return {name: {'url': image['url'], 'width': image.get('width', width), 'height': image.get('height', height)}
+            for (name, width, height), image in zip(sizes, result.get('thumbnails') or [])
+            if isinstance(image, dict) and image.get('url')}
+
+def create_entry(track: Dict[str, Any], youtube: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """One song in the enriched JSON. youtube is None if there is no match"""
+    entry = {"spotify": track, "youtube": youtube}
+    get_download_state(entry)  # adds an empty one
+    return entry
+
+def match_track(yt: YTMusic, track: Dict[str, Any], index: int, total: int) -> Dict[str, Any]:
+    """Find the video for one track (thread-safe). Raises YouTubeError if the search fails"""
+    logger.info(f"[{index}/{total}] {track.get('name', 'Unknown')} by {', '.join(track.get('artists', ['Unknown']))}")
+
+    query = build_search_query(track)
+    if not query:
+        logger.warning("    Could not build search query")
+        return create_entry(track)
+
+    videos = [result for result in search_music(yt, query, max_results=MAX_CANDIDATES) if _video_id(result)]
+    video = best_video(track, videos[:MAX_CANDIDATES])
+    if not video:
+        logger.warning(f"    None of the {len(videos)} videos found is this song" if videos else "    No results found")
+        return create_entry(track)
+
+    youtube = to_youtube_format(video)
+    logger.info(f"    Found: {video.get('title')} (ID: {youtube['id']['videoId']})")
+    return create_entry(track, youtube)
+
+def _match_unless_stopped(stop, *args):
+    return None if stop.is_set() else _match_safely(*args)
+
+def _match_safely(yt, track, index, total):
+    """One bad song doesn't stop the others. "search_failed" marks songs worth another try, see search_again()"""
+    try:
+        return match_track(yt, track, index, total)
+    except YouTubeError as e:
+        logger.error(f"[{index}/{total}] {e}")
+    except Exception as e:
+        logger.error(f"Exception processing track {index}: {e}")
+    return {**create_entry(track), "search_failed": True}
+
+def _song_key(entry):
+    return recording_id(entry.get("spotify") or {})
+
+def _found_video(entry):
+    return _video_id({"id": ((entry.get("youtube") or {}).get("id") or {}).get("videoId")})
+
+def keep_earlier(entries, earlier):
+    """
+    Songs whose search failed get their earlier video and download state back. If the search found the same
+    video as before, its replacement is still needed
+    """
+    known = {}
+    for entry in earlier:
+        if _song_key(entry) and _found_video(entry):
+            known.setdefault(_song_key(entry), []).append(entry)
+    for entry in entries:
+        same_song = known.get(_song_key(entry))
+        if not same_song:
+            continue
+        before = copy.deepcopy(same_song.pop(0) if len(same_song) > 1 else same_song[0])  # a song can be there twice
+        if entry.pop("search_failed", False):
+            entry.update(youtube=before["youtube"], download_state=get_download_state(before))
+        elif _found_video(entry) == _found_video(before):
+            replacement = get_download_state(before).get("replacement_video_id")
+            if replacement:
+                entry["download_state"]["replacement_video_id"] = replacement
+
+def _failed_searches(entries):
+    """Earlier versions didn't mark them. If no song at all has a video, probably every search failed"""
+    failed = [entry for entry in entries if entry.get("search_failed")]
+    return failed or ([] if any(map(_found_video, entries)) else entries)
+
+def search_again(entries, match):
+    """
+    Another try for songs whose search failed.
+    match(tracks) returns the new entries. If YouTube Music still can't be reached, that is only a warning
+    """
+    failed = _failed_searches(entries)
+    if not failed:
+        return
+    logger.info(f"Searching {len(failed)} songs again")
+    try:
+        found = match([entry["spotify"] for entry in failed])
+    except YouTubeError as e:
+        logger.warning(f"{len(failed)} songs still have no video: {e}")
+        return
+    for entry, new in zip(failed, found):
+        entry.pop("search_failed", None)
+        entry.update({key: new[key] for key in ("youtube", "search_failed") if key in new})
+
+def match_threaded(tracks: List[Dict[str, Any]], yt: YTMusic, max_workers: int = DEFAULT_THREADS) -> List[Dict[str, Any]]:
+    """Find the videos for all tracks, several at the same time. Keeps the order"""
+    total = len(tracks)
+    logger.info(f"Processing {total} tracks with {max_workers} concurrent threads")
+
+    results = {}
+    stop = Event()
+    with worker_pool(max_workers, on_stop=stop.set) as executor:
+        futures = {executor.submit(_match_unless_stopped, stop, yt, track, index, total): index
+                   for index, track in enumerate(tracks, 1)}
+        for future in as_finished(futures):
+            results[futures[future]] = future.result()
+
+    return [results[index] for index in range(1, total + 1)]
+
+def match_sequential(tracks: List[Dict[str, Any]], yt: YTMusic) -> List[Dict[str, Any]]:
+    """Find the videos for all tracks, one by one"""
+    entries = []
+    total = len(tracks)
+    for index, track in enumerate(tracks, 1):
+        entries.append(_match_safely(yt, track, index, total))
+        if index < total:
+            time.sleep(PAUSE_BETWEEN_SEARCHES)  # be respectful to the service
+    return entries

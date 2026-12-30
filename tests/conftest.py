@@ -1,0 +1,149 @@
+"""
+Keeps every test away from the real accounts, network, songs/ and out/.
+"""
+import json
+import os
+import socket
+import stat
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from tests.support import modules
+from tests.support.data import JPEG
+
+# Values that already exist win over .env, so real credentials never get in. The sandbox also hides the real .env.
+DUMMY_ENV = {
+    "SPOTIFY_CLIENT_ID": "test", "SPOTIFY_CLIENT_SECRET": "test",
+    "SPOTIPY_CLIENT_ID": "test", "SPOTIPY_CLIENT_SECRET": "test",
+    "SPOTIPY_REDIRECT_URI": "http://127.0.0.1:1/callback",
+    "YT_CLIENT_ID": "test", "YT_CLIENT_SECRET": "test", "YT_REDIRECT_URI": "http://127.0.0.1:1/",
+}
+os.environ.update(DUMMY_ENV)
+
+modules.add_import_paths()
+for _role in modules.MODULES:
+    modules.load(_role)
+
+
+def pytest_collection_modifyitems(items):
+    """known_bug tests must fail today, and complain once the bug is gone"""
+    for item in items:
+        marker = item.get_closest_marker("known_bug")
+        if marker:
+            item.add_marker(pytest.mark.xfail(reason=f"known bug: {marker.args[0]}", strict=True))
+
+
+@pytest.fixture(autouse=True)
+def sandbox(tmp_path, monkeypatch):
+    """Every test runs in its own empty folder, without network access"""
+    def blocked(*args, **kwargs):
+        raise RuntimeError("A test tried to use the network")
+
+    monkeypatch.setattr(socket.socket, "connect", blocked)
+    monkeypatch.setattr(socket, "create_connection", blocked)
+    monkeypatch.setattr(socket, "getaddrinfo", blocked)
+    monkeypatch.setattr(modules.load("config"), "ENV_FILE", tmp_path / ".env")
+    logins = {"SPOTIFY_LOGIN": tmp_path / "logins" / "spotify.json", "OLD_SPOTIFY_LOGIN": tmp_path / "old" / ".cache",
+              "YOUTUBE_LOGIN": tmp_path / "logins" / "youtube.json"}
+    for role in ("config", "spotify_auth", "youtube_auth"):
+        for name, path in logins.items():
+            if hasattr(modules.load(role), name):
+                monkeypatch.setattr(modules.load(role), name, path)
+    monkeypatch.chdir(tmp_path)
+    yield
+    modules.load("log").reset_logging()
+
+
+@pytest.fixture
+def answers(monkeypatch):
+    """Queue up replies to input()"""
+    def queue(*replies):
+        remaining = iter(replies)
+        monkeypatch.setattr("builtins.input", lambda prompt="": next(remaining))
+    return queue
+
+
+class Response:
+    def __init__(self, content=b"", payload=None, status=200):
+        self.content, self.payload, self.status = content, payload, status
+
+    def raise_for_status(self):
+        if self.status >= 400:
+            raise RuntimeError(f"HTTP {self.status}")
+
+    def json(self):
+        return self.payload
+
+    def iter_content(self, size):
+        return (self.content[start:start + size] for start in range(0, len(self.content), size))
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *error):
+        pass
+
+
+@pytest.fixture
+def web(monkeypatch):
+    """Fake HTTP for artwork. web.pages maps URLs to a Response; others give 404"""
+    class Web:
+        Response = Response
+        pages = {}
+        requested = []
+
+        def cover(self):
+            """Make every song have a working Spotify cover"""
+            self.pages["https://open.spotify.com/oembed"] = Response(
+                payload={"thumbnail_url": "https://i.scdn.co/300x300/cover"})
+            self.pages["https://i.scdn.co/640x640/cover"] = Response(JPEG)
+
+    fake = Web()
+    fake.pages, fake.requested = {}, []
+
+    def get(url, **kwargs):
+        fake.requested.append(url)
+        return fake.pages.get(url, Response(status=404))
+
+    artwork = modules.load("artwork")
+    monkeypatch.setattr(artwork.requests, "get", get)
+    monkeypatch.setattr(artwork, "time", SimpleNamespace(sleep=lambda seconds: None))  # only there, not everywhere
+    return fake
+
+
+class FakeYtDlp:
+    def __init__(self, home):
+        self.home = home
+        self.plan({})
+
+    def plan(self, plan):
+        (self.home / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
+
+    def calls(self, kind="start"):
+        log = self.home / "calls.log"
+        lines = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+        return [line.split(" ", 1)[1] for line in lines if line.startswith(kind + " ")]
+
+    def forget_calls(self):
+        (self.home / "calls.log").unlink(missing_ok=True)
+
+
+@pytest.fixture
+def ytdlp_command(tmp_path_factory, monkeypatch):
+    """Puts a fake yt-dlp first on PATH"""
+    home = tmp_path_factory.mktemp("ytdlp")
+    write_executable(home / "yt-dlp", f'exec "{sys.executable}" "{modules.ROOT}/tests/support/fake_ytdlp.py" "$@"')
+    for tool in ("ffmpeg", "node"):  # only have to be there
+        write_executable(home / tool, "exit 0")
+    monkeypatch.setenv("FAKE_YTDLP", str(home))
+    monkeypatch.setenv("PATH", f"{home}{os.pathsep}{os.environ['PATH']}")
+    return FakeYtDlp(home)
+
+
+def write_executable(path: Path, body):
+    path.write_text(f"#!/bin/bash\n{body}\n", encoding="utf-8")
+    path.chmod(path.stat().st_mode | stat.S_IXUSR)
+    return path
