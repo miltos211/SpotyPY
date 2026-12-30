@@ -27,7 +27,7 @@ from typing import Dict, List, Tuple, Optional
 
 # Use the downloader's own filename and file checks
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from spotyt.audio.files import assign_filenames, check_song_file, COMPLETE, UNTAGGED
+from spotyt.audio.files import assign_filenames, check_song_file, is_own_download, COMPLETE, NO_COVER
 
 def sync_json_with_mp3s(json_path: str, songs_dir: str, dry_run: bool = False) -> Dict[str, int]:
     """
@@ -42,7 +42,7 @@ def sync_json_with_mp3s(json_path: str, songs_dir: str, dry_run: bool = False) -
     except Exception as e:
         raise ValueError(f"Failed to load JSON: {e}") from e
     
-    filenames = assign_filenames(data)
+    filenames = assign_filenames(data, songs_dir)
     
     stats = {
         'found': 0,
@@ -81,7 +81,7 @@ def sync_json_with_mp3s(json_path: str, songs_dir: str, dry_run: bool = False) -
         found_file = os.path.join(songs_dir, f"{filenames[i]}.mp3")
         file_status = check_song_file(found_file, spotify)
         
-        if file_status == COMPLETE or (file_status == UNTAGGED and current_status == 'completed'):
+        if file_status in (COMPLETE, NO_COVER) or is_own_download(entry, songs_dir, filenames[i]):
             # File exists and is valid
             stats['found'] += 1
             

@@ -54,7 +54,7 @@ class Run:
         return sorted(p.name for p in self.songs.iterdir())
 
     def check(self):
-        names = songfiles.assign_filenames(self.data)
+        names = songfiles.assign_filenames(self.data, str(self.songs))
         return [songfiles.check_song_file(str(self.songs / f"{n}.mp3"), e["spotify"]) for n, e in zip(names, self.data)]
 
 
@@ -101,17 +101,21 @@ def test_files_count_even_if_the_json_is_new(run):
 
 def test_interrupted_before_tagging(run):
     """Downloaded, but the run stopped before tags were written"""
-    run.write(entry(1, state={"status": "completed"}))
+    run.write(entry(1, state={"status": "completed", "file_path": "old/place/Song 1.mp3"}))
     make_mp3(run.songs / "Song 1.mp3")
     assert run()["success"] == 1
     assert run.ytdlp.calls() == [] and run.check() == ["complete"]
 
 
-def test_untagged_file_of_unknown_origin_is_replaced(run):
+def test_untagged_file_of_unknown_origin_is_kept(run):
+    """It could be the user's own music"""
     run.write(entry(1))
-    make_mp3(run.songs / "Song 1.mp3", frames=3)
+    own = make_mp3(run.songs / "Song 1.mp3", frames=3).read_bytes()
     run()
-    assert run.ytdlp.calls() == ["video000001"] and run.check() == ["complete"]
+    assert run.ytdlp.calls() == ["video000001"] and run.files() == ["Song 1 - Artist 1.mp3", "Song 1.mp3"]
+    assert (run.songs / "Song 1.mp3").read_bytes() == own
+    run.ytdlp.forget_calls()
+    assert run()["skipped"] == 1 and run.ytdlp.calls() == []
 
 
 def test_same_title_and_duplicates(run):

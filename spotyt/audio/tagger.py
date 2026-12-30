@@ -3,6 +3,7 @@ import re
 from mutagen.easyid3 import EasyID3
 from mutagen.id3 import ID3
 from mutagen.mp3 import MP3
+from spotyt.audio.files import edit_copy
 from spotyt.log import get_logger
 
 # Initialize logger for tagger module
@@ -58,8 +59,7 @@ def validate_artist_name(artist):
 def tag_mp3(file_path, metadata):
     """
     Applies metadata to an MP3 file using Spotify metadata.
-    Overwrites any existing tags.
-    metadata = {
+    Overwrites any existing tags. Only for a copy, see edit_copy(). metadata = {
         "title": str,
         "artists": [str, ...],
         "album": str,
@@ -400,7 +400,7 @@ def tag_from_enriched(enriched_entry, file_path):
         
         logger.debug(f"Final metadata object: {meta}")
         logger.debug(f"Calling tag_mp3 with metadata")
-        result = tag_mp3(file_path, meta)
+        result = edit_copy(file_path, lambda copy: tag_mp3(copy, meta))
         logger.debug(f"tag_mp3 result: {result}")
         logger.debug(f"=== TAG_FROM_ENRICHED EXIT === Status: {result.get('status', 'unknown')}")
         return result

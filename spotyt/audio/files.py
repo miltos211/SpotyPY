@@ -1,10 +1,14 @@
 """
-Which file belongs to which song. Shared by spotyt/cli/download.py and tools/json_sync.py
+Which file belongs to which song. Shared by spotyt/download/ and tools/json_sync.py
 so that both always agree on filenames and on what counts as finished.
 """
 import os
 import re
+import shutil
+import tempfile
 import unicodedata
+from itertools import chain, count, islice
+from pathlib import Path
 
 from mutagen.id3 import ID3
 from mutagen.mp3 import MP3
@@ -12,12 +16,14 @@ from mutagen.mp3 import MP3
 # Results of check_song_file()
 MISSING = "missing"    # no usable MP3
 COMPLETE = "complete"  # this song, with tags and artwork
-UNTAGGED = "untagged"  # audio without tags or artwork; could also be a partial file
+NO_COVER = "no cover"  # this song, only the artwork is missing
+UNTAGGED = "untagged"  # audio of an unknown song
 OTHER = "other"        # tagged as a different song
-
 
 # Filesystems allow 255 bytes. Leave room for a number and for yt-dlp's temporary endings
 MAX_NAME_BYTES = 200
+
+WORK_FOLDER = ".spotyt-"  # how the names of temporary folders start
 
 
 def limit_bytes(name):
@@ -37,33 +43,64 @@ def sanitize_filename(name):
     return limit_bytes(safe_name.strip()[:100]) or 'Unknown'
 
 
-def assign_filenames(entries):
+def assign_filenames(entries, folder=None):
     """
     Return one filename (without extension) per entry, in order.
 
     The first song with a title keeps the plain title. Different songs with the
     same title get the artist added. Duplicates of one recording share a file.
+    With a folder, songs keep the files they have there, and files of other songs are never used.
     """
-    owners = {}  # filename_key -> recording
+    taken = set()
     by_recording = {}
-    names = []
     for index, entry in enumerate(entries):
-        spotify = entry.get('spotify') or {}
-        title = sanitize_filename(spotify.get('name'))
-        recording = spotify.get('isrc') or spotify.get('id') or f"#{index}"
+        recording = _recording(entry, index)
+        if recording not in by_recording:
+            by_recording[recording] = _choose_name(entry, taken, folder)
+            taken.add(filename_key(by_recording[recording]))
+    return [by_recording[_recording(entry, index)] for index, entry in enumerate(entries)]
 
-        name = by_recording.get(recording)
-        if name is None:
-            artist = sanitize_filename(', '.join(spotify.get('artists') or []))
-            with_artist = limit_bytes(f"{title[:60].strip()} - {artist[:35].strip()}")
-            name, number = title, 1
-            while filename_key(name) in owners:
-                name = with_artist if number == 1 else f"{with_artist} ({number})"
-                number += 1
-            owners[filename_key(name)] = recording
-            by_recording[recording] = name
-        names.append(name)
-    return names
+
+def _recording(entry, index):
+    spotify = entry.get('spotify') or {}
+    return spotify.get('isrc') or spotify.get('id') or f"#{index}"
+
+
+def _possible_names(spotify):
+    title = sanitize_filename(spotify.get('name'))
+    artist = sanitize_filename(', '.join(spotify.get('artists') or []))
+    with_artist = limit_bytes(f"{title[:60].strip()} - {artist[:35].strip()}")
+    yield title
+    yield with_artist
+    yield from (f"{with_artist} ({number})" for number in count(2))
+
+
+def _choose_name(entry, taken, folder):
+    names = (name for name in _possible_names(entry.get('spotify') or {}) if filename_key(name) not in taken)
+    if folder is None:
+        return next(names)
+
+    def status(name):
+        return check_entry_file(os.path.join(folder, f"{name}.mp3"), entry)
+
+    likely = list(islice(names, 2))
+    for name in likely:
+        if status(name) in (COMPLETE, NO_COVER):
+            return name
+    return next(name for name in chain(likely, names) if status(name) == MISSING or is_own_download(entry, folder, name))
+
+
+def is_own_download(entry, folder, name):
+    """An untagged file that was downloaded for this song, if the run stopped before its tags were written"""
+    path = os.path.join(folder, f"{name}.mp3")
+    state = entry.get('download_state') or {}
+    return (check_entry_file(path, entry) == UNTAGGED and state.get('status') == 'completed'
+            and os.path.basename(state.get('file_path') or '') == os.path.basename(path)
+            and state.get('file_size') in (None, os.path.getsize(path)))
+
+
+def check_entry_file(path, entry):
+    return check_song_file(path, entry.get('spotify') or {})
 
 
 def check_song_file(path, spotify):
@@ -77,11 +114,40 @@ def check_song_file(path, spotify):
 
     if not tags or not tags.getall('TIT2'):
         return UNTAGGED
+    if not _is_same_song(tags, spotify):
+        return OTHER
+    return COMPLETE if tags.getall('APIC') else NO_COVER
 
+
+def _is_same_song(tags, spotify):
     urls = [frame.url for frame in tags.getall('WOAR')]
     isrcs = [str(text) for frame in tags.getall('TSRC') for text in frame.text]
-    same_song = ((spotify.get('spotify_url') and spotify['spotify_url'] in urls)
-                 or (spotify.get('isrc') and spotify['isrc'] in isrcs))
-    if not same_song:
-        return OTHER
-    return COMPLETE if tags.getall('APIC') else UNTAGGED
+    return bool((spotify.get('spotify_url') and spotify['spotify_url'] in urls)
+                or (spotify.get('isrc') and spotify['isrc'] in isrcs))
+
+
+def work_folder(folder):
+    """A temporary folder on the same drive, so that moving a finished file out of it can't stop halfway"""
+    return tempfile.TemporaryDirectory(prefix=WORK_FOLDER, dir=folder, ignore_cleanup_errors=True)
+
+
+def remove_leftovers(folder):
+    """Temporary folders of a run that was killed"""
+    for leftover in Path(folder).glob(f"{WORK_FOLDER}*"):
+        shutil.rmtree(leftover, ignore_errors=True)
+
+
+def edit_copy(path, change):
+    """
+    Changes an MP3 all at once: change(copy) returns {"status": 200} or an error, and only
+    a changed copy that is still a readable MP3 replaces the original.
+    """
+    if not os.path.isfile(path):
+        return change(path)  # which explains what is wrong
+    with work_folder(os.path.dirname(os.path.abspath(path))) as folder:
+        copy = shutil.copy2(path, folder)
+        result = change(copy)
+        if result["status"] == 200:
+            MP3(copy)
+            os.replace(copy, path)
+        return result

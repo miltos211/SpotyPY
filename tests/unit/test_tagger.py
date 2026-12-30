@@ -32,7 +32,7 @@ def test_all_fields(song):
 def test_tagged_song_is_recognised_by_resume(song):
     data = entry(1)
     tagger.tag_from_enriched(data, str(song))
-    assert songfiles.check_song_file(str(song), data["spotify"]) == "untagged"  # only artwork is missing
+    assert songfiles.check_song_file(str(song), data["spotify"]) == "no cover"
     assert ID3(song).getall("WOAR")[0].url == data["spotify"]["spotify_url"]
 
 

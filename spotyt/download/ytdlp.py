@@ -65,6 +65,9 @@ def run_yt_dlp(video_url, output_dir, audio_format="mp3", audio_quality="0", cus
         return {"status": 500, "error": f"Unexpected error: {str(e)}"}
 
 def _build_command(video_url, output_dir, audio_format, audio_quality, custom_filename):
+    # "%" has a meaning in yt-dlp's file names, "%%" is a normal one
+    folder = output_dir.replace("%", "%%")
+    name = custom_filename.replace("%", "%%") if custom_filename else "%(title)s"
     # A fixed filename prevents race conditions between threads. Without one, the YouTube title is used
     return [
         "yt-dlp",
@@ -82,7 +85,7 @@ def _build_command(video_url, output_dir, audio_format, audio_quality, custom_fi
         # No youtube extractor-args: yt-dlp's default clients work best. Forcing ios/android yields no
         # audio formats, and player_skip=configs crashes yt-dlp 2026.12.06.
         "--user-agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36",  # Current Chrome user agent
-        "-o", os.path.join(output_dir, f"{custom_filename or '%(title)s'}.%(ext)s"),
+        "-o", os.path.join(folder, f"{name}.%(ext)s"),
         video_url
     ]
 

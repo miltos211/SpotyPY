@@ -107,7 +107,7 @@ COVER = APIC(encoding=3, mime="image/jpeg", type=3, desc="", data=JPEG)
 @pytest.mark.parametrize("frames, expected", [
     ([TITLE, URL, COVER], "complete"),
     ([TITLE, ISRC, COVER], "complete"),
-    ([TITLE, URL], "untagged"),
+    ([TITLE, URL], "no cover"),
     ([TITLE, COVER], "other"),
     ([TITLE, WOAR(url="https://open.spotify.com/track/else"), COVER], "other"),
     ([COVER, URL], "untagged"),

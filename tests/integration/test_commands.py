@@ -60,7 +60,7 @@ class TestSync:
         load("artwork").embed_cover_art(str(good), b"\xff\xd8\xff" + b"x" * 200)
         make_mp3(songs / "Song 2.mp3")
         make_mp3(songs / "Song 3.mp3")
-        done = {"status": "completed"}
+        done = {"status": "completed", "file_path": "songs/Song 2.mp3"}
         data = [entry(1), entry(2, state=done), entry(3), entry(4, state=done), entry(5), {"spotify": entry(6)["spotify"]}]
         (tmp_path / "x.json").write_text(json.dumps(data))
         return tmp_path
@@ -71,7 +71,7 @@ class TestSync:
     def test_updates_json_and_keeps_a_backup(self, folder):
         before = (folder / "x.json").read_text()
         stats = load("json_sync").sync_json_with_mp3s("x.json", "songs")
-        assert stats == {"found": 2, "missing": 3, "corrupted": 1, "updated": 3, "already_pending": 2}
+        assert stats == {"found": 2, "missing": 4, "corrupted": 0, "updated": 2, "already_pending": 3}
         assert self.states(folder) == ["completed", "completed", "pending", "pending", "pending", "pending"]
         (backup,) = folder.glob("x.json.backup.*")
         assert backup.read_text() == before

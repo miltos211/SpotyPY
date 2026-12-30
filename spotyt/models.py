@@ -18,12 +18,14 @@ class Playlist:
     folder: contains out/ and songs/
     songs: one dictionary per song. After the search, each one has "spotify", "youtube" and "download_state"
     custom_enriched_file, custom_songs_folder: used instead of the usual places, see Pipeline.open_file()
+    version: of the enriched file when it was last read or saved here, to notice changes by another run
     """
     name: str
     folder: Path
     songs: list = field(default_factory=list, repr=False)
     custom_enriched_file: Path | None = None
     custom_songs_folder: Path | None = None
+    version: tuple | None = field(default=None, repr=False, compare=False)
 
     @property
     def export_file(self):

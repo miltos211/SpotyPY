@@ -3,7 +3,7 @@ import os
 import threading
 
 from spotyt.audio.artwork import embed_art_from_enriched
-from spotyt.audio.files import COMPLETE, UNTAGGED, check_song_file
+from spotyt.audio.files import COMPLETE, NO_COVER, check_song_file, is_own_download, work_folder
 from spotyt.audio.tagger import tag_from_enriched
 from spotyt.download.ytdlp import find_lyrics_video, run_yt_dlp
 from spotyt.log import get_logger
@@ -50,9 +50,9 @@ def download_song(song_data):
             mark_existing_file(entry, file_path)
             logger.info(f"[{index}/{total}] Already downloaded: {filename}")
             return "skipped"
-        if file_status == UNTAGGED and entry['download_state']['status'] == 'completed':
-            # Download finished earlier, but the run stopped before tagging
-            logger.info(f"[{index}/{total}] Already downloaded, adding tags: {filename}")
+        if file_status == NO_COVER or is_own_download(entry, output_dir, filename):
+            mark_existing_file(entry, file_path)
+            logger.info(f"[{index}/{total}] Already downloaded, adding what is missing: {filename}")
             result = {"status": "downloaded", "file_path": file_path, "entry": entry}
         else:
             result = _fetch_audio(song_data, filename)
@@ -90,7 +90,7 @@ def _fetch_audio(song_data, filename):
         "song_failure_count": download_state['failure_count'],
         "song_attempt_count": download_state['attempt_count'],
     }
-    result = _run_download(video_id, options)
+    result = _run_download(entry, video_id, options)
 
     # Ctrl+C also stops yt-dlp, sometimes just before "cancelled" is set. Don't count that as a failed attempt
     if result["status"] != 200 and shared_context['cancelled'].wait(timeout=1):
@@ -101,10 +101,22 @@ def _fetch_audio(song_data, filename):
 
     return _record_result(song_data, result)
 
-def _run_download(video_id, options):
+def _run_download(entry, video_id, options):
+    """
+    Downloads and tags in a temporary folder. Only a finished file is moved to the songs, so nothing half-done is
+    left there, and the file always tells which song it is
+    """
     video_url = f"https://www.youtube.com/watch?v={video_id}"
     logger.debug(f"Video URL: {video_url} | Filename: {options['custom_filename']}")
-    return run_yt_dlp(video_url=video_url, **options)
+    file_path = os.path.join(options["output_dir"], f"{options['custom_filename']}.mp3")
+    os.makedirs(options["output_dir"], exist_ok=True)
+    with work_folder(options["output_dir"]) as folder:
+        result = run_yt_dlp(video_url=video_url, **{**options, "output_dir": folder})
+        if result["status"] == 200 and os.path.isfile(result["path"]):
+            tag_from_enriched(entry, result["path"])
+            os.replace(result["path"], file_path)
+            result = {**result, "path": file_path}
+    return result
 
 def _try_lyrics_video(song_data, options):
     """Returns the download result, or None if there is no usable lyrics video"""
@@ -119,7 +131,7 @@ def _try_lyrics_video(song_data, options):
         return None
 
     logger.info(f"[{index}/{total}] Trying lyrics video...")
-    result = _run_download(video_id, options)
+    result = _run_download(entry, video_id, options)
     if result["status"] != 200:
         logger.warning("Lyrics video also failed")
         return None
@@ -173,6 +185,8 @@ def add_tags_and_artwork(file_path, entry):
         logger.error(f"File is empty before metadata processing: {file_path}")
         return "failed"
 
+    if check_song_file(file_path, entry.get("spotify") or {}) in (COMPLETE, NO_COVER):
+        return _add_artwork(file_path, entry)
     try:
         result = tag_from_enriched(entry, file_path)
     except Exception as e:
@@ -185,7 +199,9 @@ def add_tags_and_artwork(file_path, entry):
     if not os.path.isfile(file_path):
         logger.error(f"=== FILE DISAPPEARED === After tagging: {file_path}")
         return "failed"
+    return _add_artwork(file_path, entry)
 
+def _add_artwork(file_path, entry):
     try:
         result = embed_art_from_enriched(entry, file_path)
     except Exception as e:

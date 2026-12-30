@@ -1,19 +1,21 @@
 """The whole pipeline: every step, and which files it uses. Raises SpotytError."""
 import os
 import re
+from contextlib import contextmanager
 from functools import cached_property
 from pathlib import Path
 
 from spotyt.config import DEFAULT_THREADS, MAX_THREADS, OUT_FOLDER
 from spotyt.download.pool import download_sequential, download_threaded
 from spotyt.errors import FileError, SpotifyError, SpotytError
+from spotyt.locks import locked
 from spotyt.log import get_logger
 from spotyt.models import Playlist, clean_name
 from spotyt.spotify.auth import connect_spotify
 from spotyt.spotify.playlists import find_playlist, get_playlists
 from spotyt.spotify.tracks import get_liked_songs, get_playlist_tracks, liked_songs_path
 from spotyt.spotify.utils import extract_playlist_id
-from spotyt.store import load_tracks, save_tracks
+from spotyt.store import file_version, load_tracks, remove_temp_files, save_tracks
 from spotyt.youtube.auth import connect_youtube
 from spotyt.youtube.matching import match_sequential, match_threaded
 from spotyt.youtube.music import connect_youtube_music
@@ -92,11 +94,12 @@ class Pipeline:
         if not playlist.songs:
             raise SpotytError(f"No songs in {playlist.name}")
         tracks = [song.get("spotify", song) for song in playlist.songs]
-        if self.threads:
-            songs = match_threaded(tracks, self._youtube_music, self.threads)
-        else:
-            songs = match_sequential(tracks, self._youtube_music)
-        save_tracks(songs, str(playlist.enriched_file))
+        with self._working_on(playlist):
+            if self.threads:
+                songs = match_threaded(tracks, self._youtube_music, self.threads)
+            else:
+                songs = match_sequential(tracks, self._youtube_music)
+            save_tracks(songs, str(playlist.enriched_file))
         playlist.songs = songs
         logger.info(f"✓ Found videos for {len(get_video_ids(songs))} of {len(songs)} songs, saved to {playlist.enriched_file}")
         return playlist
@@ -113,9 +116,10 @@ class Pipeline:
         except OSError as e:
             raise FileError(f"Failed to create the songs folder: {e}") from e
         target = {"output_dir": str(playlist.songs_folder), "json_path": str(playlist.enriched_file), "on_progress": on_progress}
-        if self.threads:
-            return download_threaded(playlist.songs, max_workers=self.threads, **target)
-        return download_sequential(playlist.songs, **target)
+        with self._working_on(playlist), locked(playlist.songs_folder / "download"):
+            if self.threads:
+                return download_threaded(playlist.songs, max_workers=self.threads, **target)
+            return download_sequential(playlist.songs, **target)
 
     def push(self, playlist, privacy="private", title=None):
         """
@@ -175,12 +179,15 @@ class Pipeline:
         songs_folder: where its MP3s are or should go. Default: the usual place
         """
         path = Path(path).expanduser().resolve()
+        version = file_version(path)
         songs = load_tracks(str(path))
         if not (isinstance(songs, list) and songs and all(isinstance(song, dict) and song.keys() & {"spotify", "name"} for song in songs)):
             raise FileError(f"No songs in {path}")
         result = Playlist(path.stem.removesuffix("-enriched"), self.folder, songs)
+        if result.name in ("", ".", ".."):
+            raise FileError(f"Please rename {path}: its songs can't get a folder with that name")
         if result.is_searched:
-            result.custom_enriched_file = path
+            result.custom_enriched_file, result.version = path, version
         elif path != result.export_file:
             result.custom_enriched_file = path.with_name(f"{result.name}-enriched.json")
         if songs_folder:
@@ -193,6 +200,7 @@ class Pipeline:
         if not result.enriched_file.exists():
             return None
         try:
+            result.version = file_version(result.enriched_file)
             result.songs = load_tracks(str(result.enriched_file))
         except FileError as e:
             logger.warning(str(e))
@@ -200,8 +208,22 @@ class Pipeline:
 
     # Helpers
 
+    @contextmanager
+    def _working_on(self, playlist):
+        """Keeps other runs away from the enriched file. Raises FileError if one is busy with it, or changed it"""
+        with locked(playlist.enriched_file):
+            remove_temp_files(playlist.enriched_file)
+            current = file_version(playlist.enriched_file)
+            if playlist.version and current and playlist.version != current:
+                raise FileError(f"Another run changed {playlist.enriched_file}. Load it again to continue")
+            try:
+                yield
+            finally:
+                playlist.version = file_version(playlist.enriched_file)
+
     def _save_export(self, playlist, tracks):
-        save_tracks(tracks, str(playlist.export_file))
+        with locked(playlist.enriched_file):
+            save_tracks(tracks, str(playlist.export_file))
         playlist.songs = tracks
         logger.info(f"✓ Exported {len(tracks)} songs to {playlist.export_file}")
         return playlist

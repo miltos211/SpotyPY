@@ -1,8 +1,11 @@
 """The JSON file with all songs, and the download state kept for each of them."""
 import json
 import os
+import re
 import threading
 import time
+import uuid
+from pathlib import Path
 
 from spotyt.errors import FileError
 from spotyt.log import get_logger
@@ -24,9 +27,9 @@ def load_tracks(path):
         raise FileError(f"Failed to load JSON: {e}") from e
 
 def save_tracks(data, path):
-    """Writes a temp file first, so an interruption can't corrupt the JSON. Raises FileError"""
+    """Writes a temp file of its own first, so an interruption or a second run can't corrupt the JSON. Raises FileError"""
     logger.debug(f"Saving JSON to: {path}")
-    temp_path = f"{path}.tmp"
+    temp_path = f"{path}.{uuid.uuid4().hex}.tmp"
     try:
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         with state_lock:
@@ -36,7 +39,24 @@ def save_tracks(data, path):
         os.replace(temp_path, path)
         logger.debug(f"Successfully saved JSON with {len(data)} entries")
     except Exception as e:
-        raise FileError(f"Failed to save JSON: {e}") from e
+        raise FileError(f"Failed to save JSON to {path}: {e}") from e
+    finally:
+        Path(temp_path).unlink(missing_ok=True)
+
+def remove_temp_files(path):
+    """Those of a run that was killed. Only while the path is locked"""
+    path = Path(path)
+    for file in path.parent.glob("*.tmp"):
+        if re.fullmatch(re.escape(path.name) + r"(\.[0-9a-f]{32})?\.tmp", file.name):
+            file.unlink(missing_ok=True)
+
+def file_version(path):
+    """Changes when the file is saved. None if there is no file"""
+    try:
+        info = os.stat(path)
+    except OSError:
+        return None
+    return info.st_mtime_ns, info.st_size, info.st_ino
 
 def get_download_state(entry):
     """Initialize download_state if it doesn't exist"""

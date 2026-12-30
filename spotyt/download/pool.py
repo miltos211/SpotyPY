@@ -5,7 +5,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
 
-from spotyt.audio.files import assign_filenames
+from spotyt.audio.files import assign_filenames, remove_leftovers
 from spotyt.config import DEFAULT_THREADS
 from spotyt.download.worker import add_tags_and_artwork, download_song, get_song_names
 from spotyt.errors import FileError
@@ -14,9 +14,11 @@ from spotyt.store import get_download_state, save_tracks
 
 logger = get_logger("download")
 
-def create_shared_context(entries, thread_count):
+def create_shared_context(entries, thread_count, output_dir=None):
     """State shared by all download workers"""
-    filenames = assign_filenames(entries)
+    if output_dir:
+        remove_leftovers(output_dir)
+    filenames = assign_filenames(entries, output_dir)
     for entry in entries:
         get_download_state(entry)
     return {
@@ -48,7 +50,7 @@ def download_pool(max_workers, shared_context, save_progress):
 
 def download_threaded(entries, output_dir, max_workers=DEFAULT_THREADS, json_path=None, on_progress=None):
     """Download several songs at the same time, then add tags and artwork one by one. on_progress(done, total, entry)"""
-    shared_context = create_shared_context(entries, max_workers)
+    shared_context = create_shared_context(entries, max_workers, output_dir)
     _log_songs(entries)
 
     total = len(entries)
@@ -148,9 +150,8 @@ def _save_after_downloads(entries, json_path):
         logger.warning("Failed to save JSON state after downloads")
 
 def _save_final_state(entries, json_path):
-    if not _save(entries, json_path):
-        logger.error("Failed to save final JSON state")
-        return
+    """Raises FileError: without this file, the next run doesn't know what happened"""
+    save_tracks(entries, json_path)
     logger.info(f"Final JSON state saved: {len(entries)} entries")
     count = Counter(entry['download_state']['status'] for entry in entries)
     logger.info(f"JSON state summary - Completed: {count['completed']}, Failed: {count['failed']}, Skipped: {count['skipped']}")
@@ -167,7 +168,7 @@ def download_sequential(entries, output_dir, json_path=None, on_progress=None):
     logger.info(f"Downloading {total} tracks sequentially...")
     
     # Create basic shared context for sequential mode
-    shared_context = create_shared_context(entries, 1)
+    shared_context = create_shared_context(entries, 1, output_dir)
     
     # Download phase
     for i, entry in enumerate(entries, 1):
@@ -201,4 +202,6 @@ def download_sequential(entries, output_dir, json_path=None, on_progress=None):
         else:
             failed += 1
 
+    if json_path:
+        _save_final_state(entries, json_path)
     return {"success": done, "failed": failed, "skipped": skipped, "metadata_failed": 0}

@@ -7,6 +7,7 @@ import time
 from urllib.parse import urlparse
 import mimetypes
 
+from spotyt.audio.files import edit_copy
 # Import proper logging system
 from spotyt.log import get_logger
 
@@ -143,37 +144,40 @@ def embed_cover_art(file_path, image_bytes, mime_type='image/jpeg'):
         if not image_bytes or len(image_bytes) < 100:
             return { "status": 400, "error": "Invalid image data" }
         
-        # Load the MP3 file
-        audio = MP3(file_path, ID3=ID3)
-
-        # Ensure ID3 tags exist
-        if audio.tags is None:
-            audio.add_tags()
-
-        # Remove existing album art to avoid duplicates
-        # Look for existing APIC frames
-        existing_apic_keys = [key for key in audio.tags.keys() if key.startswith('APIC')]
-        for key in existing_apic_keys:
-            del audio.tags[key]
-
-        # Add new album art
-        audio.tags.add(
-            APIC(
-                encoding=3,         # UTF-8
-                mime=mime_type,     # Use detected mime type
-                type=3,             # Cover (front)
-                desc='Album Cover',
-                data=image_bytes
-            )
-        )
-
-        # Save with backup
-        audio.save(v2_version=3)  # Use ID3v2.3 for better compatibility
-        
-        return { "status": 200, "size": len(image_bytes), "mime_type": mime_type }
+        return edit_copy(file_path, lambda copy: _add_cover(copy, image_bytes, mime_type))
 
     except Exception as e:
         return { "status": 400, "error": f"Failed to embed artwork: {str(e)}" }
+
+def _add_cover(file_path, image_bytes, mime_type):
+    """Replaces the cover and keeps all other tags"""
+    audio = MP3(file_path, ID3=ID3)
+
+    # Ensure ID3 tags exist
+    if audio.tags is None:
+        audio.add_tags()
+
+    # Remove existing album art to avoid duplicates
+    # Look for existing APIC frames
+    existing_apic_keys = [key for key in audio.tags.keys() if key.startswith('APIC')]
+    for key in existing_apic_keys:
+        del audio.tags[key]
+
+    # Add new album art
+    audio.tags.add(
+        APIC(
+            encoding=3,         # UTF-8
+            mime=mime_type,     # Use detected mime type
+            type=3,             # Cover (front)
+            desc='Album Cover',
+            data=image_bytes
+        )
+    )
+
+    # Save with backup
+    audio.save(v2_version=3)  # Use ID3v2.3 for better compatibility
+    
+    return { "status": 200, "size": len(image_bytes), "mime_type": mime_type }
 
 def try_multiple_sources(url_list, source_name=""):
     """Try downloading from multiple URLs until one succeeds"""
