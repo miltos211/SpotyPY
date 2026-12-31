@@ -1,9 +1,9 @@
-"""The table of options in the README. After changing an option: python -m tests.support.readme"""
+"""The table of options in docs/options.md. After changing an option: python -m tests.support.readme"""
 import re
 
 from tests.support.modules import ROOT, load
 
-README = ROOT / "README.md"
+PAGE = ROOT / "docs" / "options.md"
 PART = re.compile(r"(<!-- options: [^\n]*-->\n).*?(<!-- end of options -->)", re.DOTALL)
 
 
@@ -18,4 +18,4 @@ def updated(text):
 
 
 if __name__ == "__main__":
-    README.write_text(updated(README.read_text(encoding="utf-8")), encoding="utf-8")
+    PAGE.write_text(updated(PAGE.read_text(encoding="utf-8")), encoding="utf-8")

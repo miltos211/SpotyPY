@@ -46,8 +46,8 @@ def test_only_lasting_ones():
     assert [option.name for option in options.options_of("search", lasting=True)] == ["length-difference", "max-length-difference", "explicit", "candidates"]
 
 
-def test_readme_is_up_to_date():
-    text = readme.README.read_text(encoding="utf-8")
+def test_options_page_is_up_to_date():
+    text = readme.PAGE.read_text(encoding="utf-8")
     assert readme.PART.search(text) and text == readme.updated(text), "run python -m tests.support.readme"
 
 
