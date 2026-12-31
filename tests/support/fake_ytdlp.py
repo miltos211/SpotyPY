@@ -1,10 +1,11 @@
 """
 Stand-in for the yt-dlp command. Reads its instructions from $FAKE_YTDLP/plan.json:
-{"<video id>": {"error": "...", "delay": 0.1}} and logs every call to calls.log.
+{"<video id>": {"error": "...", "delay": 0.1, "sound": "a file to download instead of a very short MP3"}} and logs every call to calls.log.
 """
 import json
 import os
 import re
+import shutil
 import sys
 import time
 
@@ -35,6 +36,10 @@ time.sleep(step.get("delay", 0))
 if "error" in step:
     print(step["error"], file=sys.stderr)
     sys.exit(1)
-with open(target, "wb") as f:
-    f.write(FRAME * 40)
+log(f"format {args[args.index('--audio-format') + 1]}")
+if "sound" in step:
+    shutil.copy(step["sound"], target.removesuffix("mp3") + step["sound"].rsplit(".", 1)[1])
+else:
+    with open(target, "wb") as f:
+        f.write(FRAME * 40)
 log(f"done {video_id}")

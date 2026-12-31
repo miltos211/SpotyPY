@@ -4,12 +4,13 @@ import inspect
 
 import pytest
 
-from spotyt import CoverFinder, Download, Export, Search, Tags
+from spotyt import CoverFinder, Download, Export, Lyrics, Search, Sound, Tags
 from tests.support import readme
 from tests.support.modules import load
 
 options, command = load("options"), load("cli_options")
-CLASSES = {"export": Export, "search": Search, "download": Download, "tags": Tags, "covers": CoverFinder}
+CLASSES = {"export": Export, "search": Search, "download": Download, "tags": Tags, "covers": CoverFinder, "lyrics": Lyrics,
+           "sound": Sound}
 
 
 def test_every_setting_is_an_option():

@@ -48,10 +48,12 @@ def test_same_options_are_no_question(pipe, asked):  # noqa: F811
     pipe.run("jazz")
     assert asked == []
     assert remembered_options(result) == {
-        "length-difference": "5", "max-length-difference": "30", "explicit": "same", "candidates": "5", "quality": "0", "lyrics-fallback": "on", "cover-sizes": "original,640,300",
-        "cover-sources": "spotify,youtube", "youtube-cover-sizes": "640,300", "artists": "all", "artist-separator": "; ", "separate-artists": "on",
-        "album-artist": "album", "clean-titles": "on", "version-labels": "on", "sort-names": "the,a,an", "earliest-year": "on", "totals": "on",
-        "compilation": "on", "genres": "1", "release-type": "on", "date-added": "off"}
+        "length-difference": "5", "max-length-difference": "30", "explicit": "same", "candidates": "5", "quality": "0", "lyrics-fallback": "on", "duplicates": "skip", "cover-sizes": "original,640,300",
+        "cover-sources": "spotify,youtube", "youtube-cover-sizes": "640,300", "cover-jpg": "on", "cover-max-width": "none", "cover-max-kb": "none",
+        "cover-quality": "2", "artists": "all", "artist-separator": "; ", "separate-artists": "on",
+        "album-artist": "album", "clean-titles": "on", "version-labels": "on", "sort-names": "the,a,an", "earliest-year": "on", "original-album": "on", "totals": "on",
+        "compilation": "on", "genres": "1", "release-type": "on", "date-added": "off", "lyrics": "best", "lyrics-place": "mp3", "lyrics-length-difference": "5",
+        "volume": "tags", "loudness": "-14", "max-peak": "-1", "trim-silence": "off", "silence-over": "3", "silence-kept": "1", "silence-level": "-60"}
 
 
 def test_new_ones(pipe, asked, used):  # noqa: F811

@@ -10,7 +10,7 @@ PNG = b"\x89PNG\r\n\x1a\n" + b"p" * 500
 def jpeg(width):
     """The start of a square JPEG: another part, then the one with the size"""
     size = width.to_bytes(2, "big")
-    return b"\xff\xd8\xff\xe0\x00\x10" + b"j" * 14 + b"\xff\xc0\x00\x11\x08" + size + size + b"j" * 200
+    return b"\xff\xd8\xff\xe0\x00\x10" + b"j" * 14 + b"\xff\xc0\x00\x11\x08" + size + size + b"\x03" + b"j" * 200
 
 
 def cover_url(size):

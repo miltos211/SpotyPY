@@ -15,12 +15,13 @@ from spotyt.log import get_logger
 from spotyt.models import Playlist
 from spotyt.names import LIKED_SONGS
 from spotyt.remembered import lasting_options
-from spotyt.settings import Download, Export, Search, Tags
+from spotyt.settings import Download, Export, Lyrics, Search, Sound, Tags
 from spotyt.spotify.details import add_details
 from spotyt.spotify.finder import PlaylistFinder
 from spotyt.spotify.playlists import get_playlists
 from spotyt.spotify.tracks import get_liked_songs, get_playlist_tracks, liked_songs_path
 from spotyt.store import file_version, remove_temp_files, save_tracks
+from spotyt.sync import Sync
 from spotyt.upkeep import Upkeep
 from spotyt.youtube.matching import (keep_earlier, match_sequential, match_threaded, search_again, update_videos,
                                      without_video)
@@ -28,7 +29,7 @@ from spotyt.youtube.playlists import add_videos, create_playlist, get_video_ids
 
 logger = get_logger("pipeline")
 
-class Pipeline(EarlierRuns, Upkeep):
+class Pipeline(EarlierRuns, Upkeep, Sync):
     """
     Logs in when a step first needs it. A playlist is chosen by its name (or a part of it), URL, ID,
     or number in playlists(). The files are named after what was asked for, so ask the same way to continue.
@@ -40,19 +41,21 @@ class Pipeline(EarlierRuns, Upkeep):
     download: other settings for the downloads, such as Download(quality="192K")
     tags: other settings for the tags, such as Tags(clean_titles=False)
     covers: a CoverFinder with other sizes or sources, such as CoverFinder(sizes=(300,))
+    lyrics: other settings for the lyrics, such as Lyrics(lyrics="timed")
+    sound: other settings for the sound, such as Sound(volume="file")
     login_folder: where the Spotify and YouTube logins are saved. Default: ~/.spotyt
     on_other_options(playlist, changes): called if the playlist has songs made with other options, see remembered.py. Returns
         "new" (only new songs get the new ones), "same" (use the earlier ones) or "stop". Without it: "new", with a warning
     """
     def __init__(self, output_dir=".", threads=DEFAULT_THREADS, covers=None, search=None, download=None, login_folder=None,
-                 on_other_options=None, export=None, tags=None):
+                 on_other_options=None, export=None, tags=None, lyrics=None, sound=None):
         if not 0 <= threads <= MAX_THREADS:
             raise ValueError(f"threads must be between 0 and {MAX_THREADS}")
         self.folder = Path(output_dir).expanduser().resolve()
         self.threads = threads
         self.covers = covers or CoverFinder()
         self.export_settings, self.search_settings, self.download_settings = export or Export(), search or Search(), download or Download()
-        self.tag_settings = tags or Tags()
+        self.tag_settings, self.lyrics_settings, self.sound_settings = tags or Tags(), lyrics or Lyrics(), sound or Sound()
         self.login_folder = Path(login_folder).expanduser().resolve() if login_folder else None
         self.on_other_options = on_other_options
         self._finder = PlaylistFinder(self.folder, lambda: get_playlists(self._spotify))
@@ -83,11 +86,11 @@ class Pipeline(EarlierRuns, Upkeep):
     def run(self, playlist, fresh=False):
         """
         Export, search and download. Continues an earlier run if there is one, without songs added to Spotify
-        since then. fresh: export and search again. Songs already downloaded are always kept.
+        since then, see sync(). fresh: export and search again. Songs already downloaded are always kept.
         Returns the Playlist and the counts of download()
         """
         if fresh:  # asks before the search, not after it
-            with lasting_options(self, Playlist(self.name_of(playlist), self.folder), "download", "tags", "covers"):
+            with lasting_options(self, Playlist(self.name_of(playlist), self.folder), "download", "tags", "covers", "lyrics", "sound"):
                 return self._run(None, lambda: self.export(playlist))
         return self._run(self.earlier_run(playlist), lambda: self.export(playlist))
 
@@ -173,10 +176,11 @@ class Pipeline(EarlierRuns, Upkeep):
             playlist.songs_folder.mkdir(parents=True, exist_ok=True)
         except OSError as e:
             raise FileError(f"Failed to create the songs folder: {e}") from e
-        groups = ["download", "tags", "covers"] + ["search"] * any(song.get("search_failed") for song in playlist.songs)
+        groups = ["download", "tags", "covers", "lyrics", "sound"] + ["search"] * any(song.get("search_failed") for song in playlist.songs)
         with lasting_options(self, playlist, *groups), self._working_on(playlist), locked(playlist.songs_folder / "download"):
             target = {"output_dir": str(playlist.songs_folder), "json_path": str(playlist.enriched_file),
-                      "on_progress": on_progress, "covers": self.covers, "settings": self.download_settings, "tags": self.tag_settings}
+                      "on_progress": on_progress, "covers": self.covers, "settings": self.download_settings, "tags": self.tag_settings,
+                      "lyrics": self.lyrics_settings, "sound": self._sound_editor(playlist)}
             search_again(playlist.songs, self._match)
             if self.threads:
                 return download_threaded(playlist.songs, max_workers=self.threads, **target)

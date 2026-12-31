@@ -2,9 +2,11 @@
 import re
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+from operator import attrgetter
 
 from spotyt.audio.files import detect_image_format
+from spotyt.audio.images import ImageRules, image_width
 from spotyt.log import get_logger
 
 logger = get_logger("covers")
@@ -37,6 +39,9 @@ class Cover:
         """In pixels. 0 if it is unknown"""
         return image_width(self.data)
 
+def make_cover(data):
+    return Cover(data, detect_image_format(data))
+
 def _check_sizes(sizes):
     if not sizes or not all(size == ORIGINAL or isinstance(size, int) and size > 0 for size in sizes):
         raise ValueError('sizes must be "original" or widths in pixels')
@@ -50,8 +55,10 @@ class CoverFinder:
     sources: tried in this order. "spotify" has the album cover, "youtube" the picture of the video that was found
     retries: how often a link is tried if the connection fails
     timeout: seconds to wait for an answer
+    jpg, max_width, max_kb, quality: how covers are converted, see ImageRules
     """
-    def __init__(self, sizes=SIZES, sources=SOURCES, retries=3, timeout=15, youtube_sizes=None):
+    def __init__(self, sizes=SIZES, sources=SOURCES, retries=3, timeout=15, youtube_sizes=None,
+                 jpg=ImageRules.jpg, max_width=ImageRules.max_width, max_kb=ImageRules.max_kb, quality=ImageRules.quality):
         if youtube_sizes is None:
             youtube_sizes = [size for size in sizes if size != ORIGINAL] or [640]
         _check_sizes(sizes)
@@ -62,18 +69,21 @@ class CoverFinder:
             raise ValueError("retries must be 1 or more")
         self.sizes, self.sources, self.retries, self.timeout = tuple(sizes), tuple(sources), retries, timeout
         self.youtube_sizes = tuple(youtube_sizes)
+        self.rules = ImageRules(jpg, max_width, max_kb, quality)
         self._known = {}  # link -> Cover, or None if there is none
         self._lock = threading.Lock()
+
+    jpg, max_width, max_kb, quality = (property(attrgetter(f"rules.{name}")) for name in ("jpg", "max_width", "max_kb", "quality"))
 
     def changed(self, **options):
         """A new one with other options"""
         return CoverFinder(**{"sizes": self.sizes, "sources": self.sources, "retries": self.retries, "timeout": self.timeout,
-                              "youtube_sizes": self.youtube_sizes, **options})
+                              "youtube_sizes": self.youtube_sizes, **asdict(self.rules), **options})
 
     @property
     def enough(self):
         """The width from which a cover can't get better. Only originals are wider than Spotify's 640"""
-        return max(641 if size == ORIGINAL else size for size in self.sizes)
+        return min(max(641 if size == ORIGINAL else size for size in self.sizes), self.max_width or 641)
 
     def find(self, song):
         """song: one of the enriched JSON. Returns a Cover, or None"""
@@ -91,6 +101,7 @@ class CoverFinder:
                 return self._known[link]
         try:
             cover = download_image(link, self.retries, self.timeout)
+            cover = make_cover(self.rules.apply(cover.data))
         except NoCover as e:
             logger.debug(str(e))
             cover = None
@@ -109,15 +120,17 @@ def _spotify_links(finder, song):
     spotify = song.get("spotify") or {}
     saved = spotify_sizes(spotify.get("cover_url"), finder.sizes)
     yield from saved
-    if spotify.get("spotify_url"):  # songs exported by an earlier version, or the cover was changed
-        yield from (link for link in spotify_sizes(ask_spotify(spotify["spotify_url"], finder.timeout), finder.sizes) if link not in saved)
+    song_link = spotify.get("cover_from") or spotify.get("spotify_url")  # cover_from: see audio/originals.py
+    if song_link:  # songs exported by an earlier version, or the cover was changed
+        yield from (link for link in spotify_sizes(ask_spotify(song_link, finder.timeout), finder.sizes) if link not in saved)
 
 def _youtube_links(finder, song):
     thumbnails = ((song.get("youtube") or {}).get("snippet") or {}).get("thumbnails") or {}
     links = [(thumbnails.get(quality) or {}).get("url") for quality in ("high", "medium", "default")]
     return dict.fromkeys(bigger for link in links if link for bigger in youtube_sizes(link, finder.youtube_sizes))
 
-LINKS = {"spotify": _spotify_links, "youtube": _youtube_links}
+SPOTIFY = "spotify"
+LINKS = {SPOTIFY: _spotify_links, "youtube": _youtube_links}
 
 def spotify_sizes(link, sizes=SIZES):
     """The same cover in these sizes"""
@@ -178,14 +191,3 @@ def _download(url, timeout):
     if not mime_type or len(content) < 100:
         raise NoCover(f"Not an image: {url}")
     return Cover(content, mime_type)
-
-def image_width(data):
-    """In pixels, for JPEG and PNG. 0 if it is unknown"""
-    if data[:4] == b"\x89PNG":
-        return int.from_bytes(data[16:20])
-    position = 2
-    while data[:2] == b"\xff\xd8" and position + 9 <= len(data) and data[position] == 0xFF:
-        if 0xC0 <= data[position + 1] <= 0xCF and data[position + 1] not in (0xC4, 0xC8, 0xCC):
-            return int.from_bytes(data[position + 7:position + 9])
-        position += 2 + int.from_bytes(data[position + 2:position + 4])
-    return 0

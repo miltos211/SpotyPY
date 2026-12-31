@@ -3,7 +3,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from spotyt.config import OUT_FOLDER, SONGS_FOLDER
+from spotyt.config import OUT_FOLDER, SONGS_FOLDER, UNEDITED_FOLDER
 
 def clean_name(text):
     """The text as a file name. Returns "" if nothing usable is left"""
@@ -41,6 +41,12 @@ class Playlist:
     @property
     def songs_folder(self):
         return self.custom_songs_folder or self.folder / SONGS_FOLDER / self.name
+
+    @property
+    def unedited_folder(self):
+        """The MP3s as they were before their sound was changed, see audio/sound.py"""
+        place = self.custom_songs_folder.parent if self.custom_songs_folder else self.folder
+        return place / UNEDITED_FOLDER / self.songs_folder.name
 
     @property
     def is_searched(self):

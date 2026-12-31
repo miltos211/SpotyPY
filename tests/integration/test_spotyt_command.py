@@ -135,9 +135,9 @@ def test_songs_without_tags(run, monkeypatch):
 def test_covers(run, web):
     run("run", "jazz")
     code, shown = run("covers", "jazz")
-    assert code == 0 and "[INFO] [2/2] Song 2: kept\n" in shown and "Bigger covers: 0, kept: 2, not downloaded: 0" in shown
+    assert code == 0 and "[INFO] [2/2] Song 2: kept\n" in shown and "Better covers: 0, kept: 2, not downloaded: 0" in shown
     web.pages[cover_url("original")] = web.Response(jpeg(800))
-    assert "Bigger covers: 2, kept: 0" in run("covers", "jazz")[1]
+    assert "Better covers: 2, kept: 0" in run("covers", "jazz")[1]
 
 
 def test_quiet_and_debug(run):

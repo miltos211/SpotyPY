@@ -124,10 +124,10 @@ def test_interrupted_before_the_replacement_was_saved(pipe, jazz, ytdlp_command,
 
 
 def test_numbered_files_are_found_again(pipe, jazz):  # noqa: F811
-    songs = [entry(n, name="Home", artists=["A"]) for n in (1, 2, 3)]
+    songs = [entry(n, name="Home", artists=["A"], duration_ms=n * 100_000) for n in (1, 2, 3)]
     playlist = jazz(*songs)
     assert pipe.download(playlist)["success"] == 3
-    playlist.songs = [entry(3, name="Home", artists=["A"])]
+    playlist.songs = [entry(3, name="Home", artists=["A"], duration_ms=300_000)]
     (playlist.songs_folder / "Home - A.mp3").unlink()
     assert pipe.download(playlist)["skipped"] == 1 and len(files(playlist.songs_folder)) == 2
 

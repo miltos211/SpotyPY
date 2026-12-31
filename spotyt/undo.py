@@ -1,7 +1,9 @@
 """Notes what an update changes, before it happens, so that it can be taken back."""
 import json
 import os
+import shutil
 import time
+from pathlib import Path
 from threading import Lock
 
 from spotyt.errors import FileError
@@ -28,16 +30,22 @@ class UndoLog:
         if self.file:
             self.file.close()
             for old in sorted(self.folder.glob("*.jsonl"))[:-KEPT]:
-                old.unlink(missing_ok=True)
+                forget_update(old)
 
-    def note(self, path, changes):
-        """changes: {tag: (values before, values after)}. Written before this returns. Raises FileError"""
+    def note(self, path, changes, cover=None):
+        """
+        changes: {tag: (values before, values after)}. cover: the old one as bytes, if it changes. Written before this returns.
+        Raises FileError
+        """
         with self.lock:
             try:
                 if self.file is None:
                     self.folder.mkdir(parents=True, exist_ok=True)
                     self.file = open(self.folder / f"{time.time_ns():020d}.jsonl", "x", encoding="utf-8")
                     self._write({"options": self.options})
+                if cover is not None:
+                    _covers(self.file.name).mkdir(exist_ok=True)
+                    _cover_file(self.file.name, path).write_bytes(cover)
                 self._write({"file": os.path.basename(path), "changes": changes})
             except OSError as e:
                 raise FileError(f"The old tags can't be saved, so nothing more is changed: {e}") from e
@@ -45,6 +53,21 @@ class UndoLog:
     def _write(self, data):
         self.file.write(json.dumps(data, ensure_ascii=False) + "\n")
         self.file.flush()
+
+def _covers(file):
+    return Path(file).with_suffix(".covers")
+
+def _cover_file(file, path):
+    return _covers(file) / f"{os.path.basename(path)}.old"
+
+def old_cover(file, path):
+    """What note() got for this MP3 in the update with this file. None if its cover didn't change"""
+    cover = _cover_file(file, path)
+    return cover.read_bytes() if cover.exists() else None
+
+def forget_update(file):
+    file.unlink(missing_ok=True)
+    shutil.rmtree(_covers(file), ignore_errors=True)
 
 def last_update(playlist):
     """Returns (its file, the options before it, {file name: changes}), or None. Raises FileError"""

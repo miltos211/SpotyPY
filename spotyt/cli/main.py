@@ -4,9 +4,11 @@ import os
 import shlex
 import sys
 
-from spotyt.cli.common import describe_error, show_check, show_checked_song, show_cover, show_covers, show_details, show_downloads, show_playlists, show_push
+from spotyt.cli.common import (describe_error, show_check, show_checked_song, show_cover, show_covers, show_details, show_downloads,
+                               show_lyrics, show_new_songs, show_playlists, show_push, show_song_lyrics)
 from spotyt.cli.menu import run_menu
 from spotyt.cli.options import add_answers, add_options, check_options, show_options, show_unusual_options
+from spotyt.cli.sound import run_sound
 from spotyt.cli.update import run_update
 from spotyt.config import DEFAULT_THREADS, MAX_THREADS
 from spotyt.log import get_logger, setup_logging
@@ -20,6 +22,7 @@ Examples:
   spotyt list                          # Your playlists, with their numbers
   spotyt run "My Playlist"             # Export, search and download. Continues an earlier run
   spotyt run 12 --fresh                # Playlist number 12, with songs added since the last run
+  spotyt sync "My Playlist"            # Get the songs added on Spotify since the last run
   spotyt run --liked-songs --limit 5   # Your 5 newest liked songs
   spotyt push "My Playlist"            # Create the playlist on YouTube
   spotyt status "My Playlist"          # What its files are called, and if there is an earlier run
@@ -44,6 +47,25 @@ def positive(text):
         raise argparse.ArgumentTypeError("must be 1 or more")
     return int(text)
 
+def options_parser(group):
+    parser = argparse.ArgumentParser(add_help=False)
+    add_options(parser, group)
+    return parser
+
+def add_update_kinds(update):
+    kind = update.add_mutually_exclusive_group()
+    kind.add_argument("--preview", action="store_true", help="Only show what would change")
+    kind.add_argument("--undo", action="store_true", help="Take back the last update. Again: the one before")
+
+def add_again(command):
+    add_playlist(command, liked_songs=True)
+    command.add_argument("--again", action="store_true", help="Also ask for songs that had no lyrics last time")
+
+def add_sound(command):
+    add_playlist(command, liked_songs=True)
+    add_options(command, "download", only=["quality"])
+    command.add_argument("--preview", action="store_true", help="Only measure the songs and show what would change")
+
 def build_parser():
     shared = argparse.ArgumentParser(add_help=False)
     shared.add_argument("-q", "--quiet", action="store_true", help="Only show warnings and errors")
@@ -52,15 +74,11 @@ def build_parser():
     threads = argparse.ArgumentParser(add_help=False)
     threads.add_argument("-t", "--threads", type=int, choices=range(MAX_THREADS + 1), default=DEFAULT_THREADS, metavar="N",
                          help=f"Songs handled at the same time, 0-{MAX_THREADS}. 0 means one by one (default: {DEFAULT_THREADS})")
-    exporting, searching, downloading, tagging, covers = (argparse.ArgumentParser(add_help=False) for _ in range(5))
-    add_options(exporting, "export")
-    add_options(searching, "search")
-    add_options(downloading, "download")
-    add_options(tagging, "tags")
-    add_options(covers, "covers")
+    exporting, searching, downloading, tagging, covers, lyrics, sound = map(
+        options_parser, ("export", "search", "download", "tags", "covers", "lyrics", "sound"))
     answers = argparse.ArgumentParser(add_help=False)
     add_answers(answers)
-    everything = [threads, searching, downloading, tagging, covers]
+    everything = [threads, searching, downloading, tagging, covers, lyrics, sound]
 
     parser = argparse.ArgumentParser(prog="spotyt", description="Move Spotify playlists to YouTube", epilog=EXAMPLES,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -78,15 +96,16 @@ def build_parser():
     add_playlist(search, liked_songs=True)
     search.add_argument("--missing", action="store_true", help="Only songs without a video. Everything else stays as it is")
     add_playlist(add("download", download_songs, "Download the songs of a searched playlist", *everything, answers))
-    add_playlist(add("covers", enlarge_covers, "Give downloaded songs a bigger cover, if there is one", covers))
+    add_playlist(add("covers", improve_covers, "Give downloaded songs a bigger cover, if there is one, and convert covers that players can't show", covers),
+                 liked_songs=True)
+    add_again(add("lyrics", add_words, "Give downloaded songs lyrics from lrclib.net. Lyrics that are there stay", lyrics))
+    add_sound(add("sound", change_sound, "Make downloaded songs equally loud, or remove silence at their end", threads, sound, answers))
     details = add("details", complete_details, "Add album artists, genres, totals and so on to a playlist that was exported by an earlier version")
     add_playlist(details, liked_songs=True)
     add_options(details, "export", only=["export-tries", "details-pause"])
     update = add("update", update_songs, "Give downloaded songs the tags that new ones get. The music stays as it is", threads, tagging, answers)
     add_playlist(update, liked_songs=True)
-    kind = update.add_mutually_exclusive_group()
-    kind.add_argument("--preview", action="store_true", help="Only show what would change")
-    kind.add_argument("--undo", action="store_true", help="Take back the last update. Again: the one before")
+    add_update_kinds(update)
     check = add("check", check_files, "Look for broken songs, and for songs with the wrong length. Only looks, changes nothing", threads)
     add_playlist(check, liked_songs=True)
     add_options(check, "search", only=["max-length-difference"])
@@ -97,10 +116,14 @@ def build_parser():
     run = add("run", run_steps, "Export, search and download. Continues an earlier run", exporting, *everything, answers)
     add_playlist(run, liked_songs=True, limit=True)
     run.add_argument("--fresh", action="store_true", help="Export and search again. Songs already downloaded are kept")
+    sync = add("sync", sync_songs, "Get the songs that were added on Spotify since an earlier run. Keeps everything that is there",
+               exporting, *everything, answers)
+    add_playlist(sync, liked_songs=True)
+    sync.add_argument("--preview", action="store_true", help="Only list the new songs")
     add_playlist(add("status", show_status, "Show the name of the files, and if there is an earlier run"), liked_songs=True)
-    options = add("options", explain_options, "Explain everything you can change, and show what a playlist was made with")
-    options.add_argument("playlist", nargs="?", help="Like in the other commands")
-    options.add_argument("--liked-songs", action="store_true", help="Your liked songs instead of a playlist")
+    explain = add("options", explain_options, "Explain everything you can change, and show what a playlist was made with")
+    explain.add_argument("playlist", nargs="?", help="Like in the other commands")
+    explain.add_argument("--liked-songs", action="store_true", help="Your liked songs instead of a playlist")
     return parser
 
 def check_choice(parser, args):
@@ -149,8 +172,17 @@ def download_songs(pipeline, args):
     playlist = pipeline.load(args.playlist)
     return show_downloads(playlist, pipeline.download(playlist))
 
-def enlarge_covers(pipeline, args):
-    return show_covers(pipeline.update_covers(pipeline.load(args.playlist), on_progress=show_cover))
+def improve_covers(pipeline, args):
+    playlist = _earlier_songs(pipeline, args)
+    return bool(playlist) and show_covers(pipeline.update_covers(playlist, on_progress=show_cover))
+
+def add_words(pipeline, args):
+    playlist = _earlier_songs(pipeline, args)
+    return bool(playlist) and show_lyrics(pipeline.add_lyrics(playlist, args.again, show_song_lyrics))
+
+def change_sound(pipeline, args):
+    playlist = _earlier_songs(pipeline, args)
+    return bool(playlist) and run_sound(pipeline, playlist, args)
 
 def complete_details(pipeline, args):
     playlist = _earlier_songs(pipeline, args)
@@ -171,6 +203,12 @@ def run_steps(pipeline, args):
     if args.liked_songs:
         return show_downloads(*pipeline.run_liked_songs(args.limit, fresh=args.fresh))
     return show_downloads(*pipeline.run(args.playlist, fresh=args.fresh))
+
+def sync_songs(pipeline, args):
+    if args.preview:
+        playlist = _earlier_songs(pipeline, args)
+        return bool(playlist) and show_new_songs(pipeline.new_songs(playlist))
+    return show_downloads(*(pipeline.sync_liked_songs() if args.liked_songs else pipeline.sync(args.playlist)))
 
 def show_status(pipeline, args):
     earlier = pipeline.earlier_liked_songs() if args.liked_songs else pipeline.earlier_run(args.playlist)

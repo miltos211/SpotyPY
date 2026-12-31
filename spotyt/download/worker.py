@@ -5,6 +5,7 @@ import threading
 from spotyt.audio.artwork import embed_art_from_enriched
 from spotyt.audio.files import (COMPLETE, NO_COVER, check_song_file, is_own_download, is_playable, note_replacement,
                                 noted_replacement, publish, work_folder)
+from spotyt.audio.loudness import SoundError
 from spotyt.audio.tagger import tag_from_enriched
 from spotyt.download.ytdlp import BLOCKED, TRY_LATER, find_lyrics_video, run_yt_dlp
 from spotyt.log import get_logger
@@ -41,6 +42,10 @@ def download_song(song_data):
     file_path = os.path.join(output_dir, f"{filename}.mp3")
     spotify = entry.get('spotify') or {}
 
+    if index - 1 in shared_context['duplicates']:
+        logger.info(f"[{index}/{total}] Same song as {shared_context['duplicates'][index - 1]}, only from another album: {filename}")
+        return "skipped"
+
     with shared_context['file_locks'][filename]:
         if shared_context['cancelled'].is_set():  # while waiting for another song with this file
             return "cancelled"
@@ -57,13 +62,16 @@ def download_song(song_data):
         if file_status == NO_COVER or is_own_download(file_path, entry):
             _use_existing(entry, file_path)
             logger.info(f"[{index}/{total}] Already downloaded, adding what is missing: {filename}")
-            result = {"status": "downloaded", "file_path": file_path, "entry": entry}
+            result = _to_tag(shared_context, filename, file_path)
         else:
             result = _fetch_audio(song_data, filename)
 
         if isinstance(result, dict):
             shared_context['finished_files'].add(filename)
         return result
+
+def _to_tag(shared_context, filename, file_path):
+    return {"status": "downloaded", "file_path": file_path, "entry": shared_context['songs'][filename]}
 
 def _use_existing(entry, file_path):
     """Also remembers which video it is, if the run stopped before that was saved"""
@@ -141,18 +149,30 @@ def _run_download(entry, video_id, options, shared_context):
     file_path = os.path.join(options["output_dir"], f"{options['custom_filename']}.mp3")
     os.makedirs(options["output_dir"], exist_ok=True)
     with work_folder(options["output_dir"]) as folder:
-        result = run_yt_dlp(video_url=video_url, **{**options, "output_dir": folder})
+        audio_format = "best" if shared_context['sound'].settings.edits else "mp3"  # so that it is converted only once
+        result = run_yt_dlp(video_url=video_url, audio_format=audio_format, **{**options, "output_dir": folder})
         shared_context['report'].add(result)
         if result["status"] != 200:
             return result
-        if not is_playable(result["path"]):
-            return {"status": 500, "error": "The downloaded file has no sound"}
-        tag_from_enriched(entry, result["path"], **shared_context['tagging'])
-        if video_id != get_video_id(entry):
-            note_replacement(result["path"], get_video_id(entry), video_id)
-        if not publish(result["path"], file_path, entry):
+        try:
+            path = _finish_song(entry, video_id, result["path"], folder, options['custom_filename'], shared_context)
+        except SoundError as e:
+            return {"status": 500, "error": str(e)}
+        if not publish(path, file_path, entry):
             return {"status": TRY_LATER, "error": f"Something else created {file_path}. It was kept"}
         return {**result, "path": file_path}
+
+def _finish_song(entry, video_id, downloaded, folder, name, shared_context):
+    """Changes the sound if that is wanted, and writes all tags except the cover. Returns the MP3. Raises SoundError"""
+    song = shared_context['sound'].from_video(downloaded, folder, name)
+    for path in filter(None, (song.path, song.unedited)):
+        if not is_playable(path):
+            raise SoundError("The downloaded file has no sound")
+        tag_from_enriched(shared_context['songs'][name], path, **shared_context['tagging'])
+        if video_id != get_video_id(entry):
+            note_replacement(path, get_video_id(entry), video_id)
+    shared_context['sound'].finish(song)
+    return song.path
 
 def _try_lyrics_video(song_data, options):
     """Returns the download result, or None if there is no usable lyrics video"""
@@ -200,7 +220,7 @@ def _record_result(song_data, result):
         remember_replacement(entry, result.get("replacement_video_id"))
     logger.debug(f"Download complete: {file_path} ({os.path.getsize(file_path)} bytes)")
     logger.info(f"[{index}/{total}] Download complete: {os.path.basename(file_path)} (by {get_song_names(entry)[1]})")
-    return {"status": "downloaded", "file_path": file_path, "entry": entry}
+    return _to_tag(shared_context, shared_context['filenames'][index - 1], file_path)
 
 def add_tags_and_artwork(file_path, entry, covers=None, tagging=None):
     """covers: a CoverFinder. tagging: more parameters for tag_from_enriched(). Returns "success" or "failed" """

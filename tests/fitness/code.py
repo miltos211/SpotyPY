@@ -21,7 +21,7 @@ class Module:
         """tools, cli, pipeline (what `from spotyt import ...` offers), core (other files
         directly in spotyt/), or the library folder, e.g. spotify"""
         parts = self.path.relative_to(ROOT).parts
-        if parts[0] == "spotyt" and parts[1] in ("__init__.py", "pipeline.py", "upkeep.py"):
+        if parts[0] == "spotyt" and parts[1] in ("__init__.py", "pipeline.py", "upkeep.py", "sync.py"):
             return "pipeline"
         return "tools" if parts[0] == "tools" else "core" if len(parts) == 2 else parts[1]
 

@@ -40,7 +40,7 @@ def run_yt_dlp(video_url, output_dir, audio_format="mp3", custom_filename=None, 
     Args:
         video_url: YouTube video URL
         output_dir: Directory to save the file
-        audio_format: Audio format (default: mp3)
+        audio_format: Audio format (default: mp3). "best" keeps the one YouTube has
         custom_filename: Custom filename without extension (avoids race conditions in threaded downloads)
         stop: Event that ends the download early
         settings: quality, speed and waits
@@ -120,7 +120,7 @@ def _log_output(result):
 def _find_download(output_dir, audio_format, custom_filename):
     if custom_filename:
         # Don't guess by similar names: that could be another song
-        filename = f"{custom_filename}.{audio_format}"
+        filename = f"{custom_filename}.{_ending(output_dir, custom_filename) if audio_format == 'best' else audio_format}"
         if not os.path.exists(os.path.join(output_dir, filename)):
             return {"status": 404, "error": f"Expected file {filename} not found after download"}
     else:
@@ -131,6 +131,11 @@ def _find_download(output_dir, audio_format, custom_filename):
         filename = max(audio_files, key=lambda f: os.path.getctime(os.path.join(output_dir, f)))
 
     return {"status": 200, "path": os.path.join(output_dir, filename), "message": "Download successful"}
+
+def _ending(folder, name):
+    """Of the file with this name, such as "opus" """
+    endings = [file.removeprefix(f"{name}.") for file in os.listdir(folder) if file.startswith(f"{name}.")]
+    return next((ending for ending in endings if ending.isalnum()), "best")
 
 def _explain_failure(stderr):
     message = stderr.lower()

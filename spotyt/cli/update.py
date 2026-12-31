@@ -15,7 +15,7 @@ NAMES = {"TIT2": "title", "TIT3": "subtitle", "TPE1": "artist", "TPE2": "album a
          "TSO2": "album artist for sorting", "TALB": "album", "TCMP": "compilation", "TDRC": "year", "TRCK": "track", "TPOS": "disc",
          "TCON": "genre", "TSRC": "ISRC", "TLEN": "length", "WOAR": "Spotify address", "TXXX:ITUNESADVISORY": "explicit",
          "TXXX:ARTISTS": "each artist", "TXXX:MusicBrainz Album Type": "release type", "TXXX:VERSION": "version", "TXXX:SPOTYT_ID": "Spotify ID",
-         "TXXX:SPOTYT_ADDED": "date added"}
+         "TXXX:SPOTYT_ADDED": "date added", "APIC": "cover of the album"}
 
 def _describe_tag(name, before, after):
     if before == after:
@@ -48,8 +48,8 @@ class Progress:
             logger.warning(f"Failed: {counts['failed']}. They still have the tags they had")
         return not counts["failed"]
 
-def _ask_before_update(args):
-    """on_other_options for an update"""
+def ask_before_change(args, consequence):
+    """on_other_options if songs that are there get other options. consequence: what happens to them"""
     def answer(playlist, changes):
         if args.same_options:
             return SAME
@@ -60,7 +60,7 @@ def _ask_before_update(args):
         if not sys.stdin.isatty():
             logger.warning(f"{text}\nChoose --yes to change the songs, --same-options for the earlier options, or --preview to only look")
             return STOP
-        question = (f"\n{text}\nAll downloaded songs get the new tags. The music stays as it is, and --undo takes it back. Are you sure?\n"
+        question = (f"\n{text}\n{consequence} Are you sure?\n"
                     "y = yes, s = use the same options as before, n = stop (y/s/N): ")
         try:
             return {"y": NEW, "s": SAME, "n": STOP}[ask_choice(question, ["y", "s", "n"], "n")]
@@ -77,7 +77,7 @@ def run_update(pipeline, playlist, args):
     if missing:
         name = "--liked-songs" if args.liked_songs else f'"{args.playlist}"'
         logger.warning(f"{missing} songs have no genres, album artists or totals yet. To add those as well, first use: spotyt details {name}")
-    pipeline.on_other_options = _ask_before_update(args)
+    pipeline.on_other_options = ask_before_change(args, "All downloaded songs get the new tags. The music stays as it is, and --undo takes it back.")
     success = progress.show(pipeline.update(playlist, args.preview, progress), "Would change" if args.preview else "Changed")
     if args.preview:
         logger.info("This was only a preview, nothing was changed")

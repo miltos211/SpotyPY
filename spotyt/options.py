@@ -1,10 +1,12 @@
-"""Every option of Export, Search, Download, Tags and CoverFinder: what it does and how it is written. The command and its help are made from this."""
+"""Every option: what it does and how it is written. The command and its help are made from this."""
 from collections.abc import Callable
 from dataclasses import dataclass
 
 # Where Pipeline keeps the settings of each group, and what they are called in Python
-GROUPS = {"export": "export_settings", "search": "search_settings", "download": "download_settings", "tags": "tag_settings", "covers": "covers"}
-CLASSES = {"export": "Export", "search": "Search", "download": "Download", "tags": "Tags", "covers": "CoverFinder"}
+GROUPS = {"export": "export_settings", "search": "search_settings", "download": "download_settings", "tags": "tag_settings", "covers": "covers",
+          "lyrics": "lyrics_settings", "sound": "sound_settings"}
+CLASSES = {"export": "Export", "search": "Search", "download": "Download", "tags": "Tags", "covers": "CoverFinder",
+           "lyrics": "Lyrics", "sound": "Sound"}
 
 @dataclass(frozen=True)
 class Option:
@@ -88,6 +90,9 @@ OPTIONS = (
            "QUALITY", _number_or_word, lasting=True),
     Option("lyrics-fallback", "download", "lyrics_fallback", "If the video doesn't work, look for a lyrics video of the song", lasting=True),
     Option("lyrics-timeout", "download", "lyrics_timeout", "For each search for a lyrics video. There are up to four per song", "SECONDS", _number),
+    Option("duplicates", "download", "duplicates", "If the playlist has a song from several albums, such as the original and a best-of: skip downloads "
+           "only one, the original if it can, keep downloads all. Exactly the same recording is always downloaded once. Never deletes any",
+           "skip|keep", str, lasting=True, before="keep"),
     Option("speed-limit", "download", "speed_limit", "MB per second for each song, or none", "MB", _or_none(_number)),
     Option("sleep", "download", "sleep", "Random wait before each download", "SHORTEST-LONGEST", _range),
     Option("timeout", "download", "timeout", "For one download, with its wait", "SECONDS", _number),
@@ -115,6 +120,8 @@ OPTIONS = (
            "WORD,WORD,...", _or_none(_list_of(str)), lasting=True, before="none"),
     Option("earliest-year", "tags", "earliest_year", "If the playlist has the same recording from several albums, use the earliest year for all of them",
            lasting=True, before="off"),
+    Option("original-album", "tags", "original_album", "If the playlist has a song from several albums, but only one MP3 of it: write the original "
+           "album with its year and cover, not a best-of", lasting=True, before="off"),
     Option("totals", "tags", "totals", "Write how many songs and discs there are as well, such as 7/10", lasting=True, before="off"),
     Option("compilation", "tags", "compilation", "Mark albums by various artists as compilations", lasting=True, before="off"),
     Option("genres", "tags", "genres", "How many genres are written. 0 writes none", "NUMBER", _number, lasting=True),
@@ -127,8 +134,39 @@ OPTIONS = (
            "SOURCE,SOURCE,...", _list_of(str), lasting=True),
     Option("youtube-cover-sizes", "covers", "youtube_sizes", "Like cover-sizes, for pictures from YouTube. Usually the same without the original",
            "SIZE,SIZE,...", _list_of(_number_or_word), lasting=True),
+    Option("cover-jpg", "covers", "jpg", "Turn covers that simple players can't show into normal JPGs: other formats, colors for printing (CMYK), "
+           "grayscale and progressive ones", lasting=True, before="off"),
+    Option("cover-max-width", "covers", "max_width", "Make wider covers smaller, or none", "PIXELS", _or_none(_number), lasting=True),
+    Option("cover-max-kb", "covers", "max_kb", "Compress covers that are bigger than this, or none. Some players don't show big ones", "KB",
+           _or_none(_number), lasting=True),
+    Option("cover-quality", "covers", "quality", "Of covers that are converted, from 1 (best) to 31. Too big ones get less if they need to",
+           "NUMBER", _number, lasting=True),
     Option("cover-retries", "covers", "retries", "How often a cover is tried if the connection fails", "NUMBER", _number),
     Option("cover-timeout", "covers", "timeout", "Wait for an answer about a cover", "SECONDS", _number),
+
+    Option("lyrics", "lyrics", "lyrics", "From lrclib.net. best takes timed ones, which players can show line by line, or plain ones if there are "
+           "none. timed and plain take only those. off adds none", "best|timed|plain|off", str, lasting=True, before="off"),
+    Option("lyrics-place", "lyrics", "place", "Write them into the mp3, into a file next to it (.lrc if they are timed, otherwise .txt), or both",
+           "mp3|file|both", str, lasting=True),
+    Option("lyrics-length-difference", "lyrics", "length_difference", "If the MP3 is longer or shorter than the song by more than this, the times "
+           "would be wrong, so it gets no timed lyrics. none doesn't care", "SECONDS", _or_none(_number), lasting=True),
+    Option("lyrics-pause", "lyrics", "pause", "Wait between two questions to lrclib.net. It refuses who asks too fast. Then the pauses get longer",
+           "SECONDS", _number),
+    Option("lyrics-tries", "lyrics", "tries", "How often it is asked for a song if it doesn't answer", "NUMBER", _number),
+    Option("lyrics-answer-timeout", "lyrics", "timeout", "Wait for an answer from lrclib.net", "SECONDS", _number),
+
+    Option("volume", "sound", "volume", "So that all songs are equally loud. tags only writes how loud a song is, for players that can use it "
+           "(ReplayGain, Sound Check). file changes the volume in the MP3, which works everywhere. The quiet and loud parts of a song keep their "
+           "difference. off does nothing", "tags|file|off", str, lasting=True, before="off"),
+    Option("loudness", "sound", "loudness", "How loud songs should be. Lower is quieter. Spotify uses -14 as well", "LUFS", _number, lasting=True),
+    Option("max-peak", "sound", "max_peak", "Songs are made louder only until their loudest moment reaches this, so that nothing is distorted",
+           "DB", _number, lasting=True),
+    Option("trim-silence", "sound", "trim_silence", "Remove long silence at the end of songs. Changes the MP3", lasting=True),
+    Option("silence-over", "sound", "silence_over", "How long it has to be for that", "SECONDS", _number, lasting=True),
+    Option("silence-kept", "sound", "silence_kept", "How much of it stays", "SECONDS", _number, lasting=True),
+    Option("silence-level", "sound", "silence_level", "What is quieter than this counts as silence", "DB", _number, lasting=True),
+    Option("keep-unedited", "sound", "keep_unedited", "If the sound of a song is changed, also keep the MP3 without the changes, in the folder "
+           "unedited/. Without it, this can't be taken back"),
 )
 
 def options_of(*groups, lasting=False):

@@ -66,7 +66,9 @@ The same steps without questions:
 ```bash
 spotyt list                          # your playlists, with their numbers
 spotyt run "My Playlist"             # export, search and download; continues an earlier run
-spotyt run "My Playlist" --fresh     # export and search again, to pick up new songs
+spotyt sync "My Playlist"            # get the songs added on Spotify since then. Keeps everything that is there
+spotyt sync "My Playlist" --preview  # only list them
+spotyt run "My Playlist" --fresh     # export and search everything again
 spotyt run --liked-songs             # your liked songs
 spotyt push "My Playlist"            # create the playlist on YouTube (private)
 spotyt push "My Playlist" --privacy unlisted --title "My Mix"
@@ -85,6 +87,18 @@ A playlist is chosen by its name (or a part of it), number, URL or ID. The files
 so use the same one for every step. `spotyt status "My Playlist"` shows that name and whether there is an earlier run.
 If two playlists would get the same files, the second one gets its Spotify ID added to the name.
 `-o FOLDER` puts `out/` and `songs/` somewhere else.
+
+`sync` also works with `--liked-songs`. It only searches and downloads what is new. Songs that you removed on Spotify stay.
+### The same song on several albums
+
+If a playlist has a song from its album and from a best-of, or the original and its remaster, you get one MP3, with the original album, its year
+and its cover. It is the same song if title, artist and length fit. Clean and explicit, live and remix versions are different songs.
+
+- The original is an album before a single before a collection or soundtrack, then the earliest one, then the one that isn't a deluxe edition.
+  Spotify's data isn't always right about that, so sometimes it is another one
+- If you only have the best-of version, that MP3 stays, and `spotyt update` gives it the original album. `--preview` shows it first, `--undo` takes it back
+- Nothing you have is ever deleted. If you have the original as well, both keep their own albums
+- `--duplicates keep` downloads all of them, `--no-original-album` leaves each song on the album it is on in the playlist
 
 ### From Python
 
@@ -121,10 +135,11 @@ All of them also work with `--liked-songs`. From Python: `pipeline.check(playlis
 
 - Spotify only has genres for artists, so a song gets those of its first artist who has some
 - `update` takes all options for tags, such as `--artists first`. An option that you turn off is also taken out of the songs
-- It never downloads anything. The music, the covers, and tags from you or other programs that `spotyt` doesn't write stay as they are.
+- It never downloads songs. The music, and tags from you or other programs that `spotyt` doesn't write, stay as they are.
+  Covers only change for songs that get the original album. Then the new cover comes from Spotify
   If you changed a tag that `spotyt` does write, such as the title, it is written again
 - Use `details` first for songs of earlier versions, otherwise there are no genres, album artists and totals to write
-- The old tags are kept in `out/.undo`
+- The old tags and covers are kept in `out/.undo`
 
 ### Covers
 
@@ -136,6 +151,15 @@ Songs that were downloaded with a small cover can get a bigger one. The music is
 spotyt covers "My Playlist"
 ```
 
+Some players can't show every image. Covers in other formats, in colors for printing (CMYK), grayscale or progressive ones are turned into
+normal JPGs, for new songs and with `spotyt covers`. If your player doesn't show big covers, set a limit:
+
+```bash
+spotyt covers "My Playlist" --cover-max-kb 1300 --cover-max-width 1500
+```
+
+Converted covers lose a little quality. `--no-cover-jpg` keeps new covers as they are. If ffmpeg can't convert one, it also stays as it is.
+
 From Python you choose the sizes and sources, in the order they are tried:
 
 ```python
@@ -146,6 +170,53 @@ pipeline.update_covers(pipeline.load("My Playlist"))
 
 cover = CoverFinder(sizes=(300,)).find(song)      # one song of playlist.songs. None if there is no cover
 ```
+
+### Lyrics
+
+New songs get lyrics from [lrclib.net](https://lrclib.net), a free site without a login. It is asked for title, artist, album and length.
+You get timed lyrics, which players can show line by line, or plain ones if there are none. They are written into the MP3.
+
+```bash
+spotyt lyrics "My Playlist"                  # for songs you already have. Also with --liked-songs
+spotyt lyrics "My Playlist" --lyrics plain   # or timed, best (the default), off
+spotyt run "My Playlist" --lyrics off        # new songs without lyrics
+```
+
+- Lyrics that are there already stay, unless they are from `spotyt` and you want another kind now. `spotyt lyrics --lyrics off` removes only those from `spotyt`
+- `--lyrics-place file` writes them next to the MP3 instead (`.lrc`, plain ones `.txt`), `both` does both
+- If the video is more than 5 seconds longer or shorter than the song, the times would be wrong, so it gets plain lyrics
+- The site refuses who asks too fast, so there are 2 seconds between two questions. 1000 songs take about 35 minutes or more.
+  During downloads it takes no extra time
+- Songs without lyrics are remembered. `--again` asks for them again
+
+From Python: `Pipeline(lyrics=Lyrics(lyrics="timed")).add_lyrics(playlist)`.
+
+### Volume and silence
+
+Songs from different albums are not equally loud. There are two ways to fix that:
+
+| `--volume` | What it does | Works in |
+| --- | --- | --- |
+| `tags` (the default) | Only writes how loud a song is into its tags (ReplayGain, and Sound Check for Apple Music). The sound stays as it is | Players that use these tags |
+| `file` | Changes the volume in the MP3: the same for the whole song, so its quiet and loud parts keep their difference | Every player |
+| `off` | Nothing | |
+
+```bash
+spotyt sound "My Playlist" --preview         # measure songs you already have, change nothing. Also with --liked-songs
+spotyt sound "My Playlist"                   # write the tags
+spotyt sound "My Playlist" --volume file     # change the MP3s, after a question
+spotyt sound "My Playlist" --trim-silence    # remove silence of more than 3 seconds at the end, 1 second stays
+spotyt sound "My Playlist" --volume off      # as they were
+```
+
+- New songs get the same with these options in `spotyt run`, `sync` and `download`. If their sound is changed, they are still converted only once
+- `--volume file` and `--trim-silence` change the sound. The MP3s without the changes are kept in `unedited/`, next to `songs/`,
+  so you can go back or choose other values. That needs up to twice the space. `--no-keep-unedited` doesn't keep them, and then there is no way back
+- Changing songs you already have converts them once more, which costs a little quality. `tags` never does
+- Songs are made louder only until their loudest moment reaches -1 dB, so some quiet ones stay a bit quieter than the others
+- Volume tags from other programs are never replaced or removed. Such songs are left alone
+
+From Python: `Pipeline(sound=Sound(volume="file")).adjust_sound(playlist)`.
 
 ### Tags
 
@@ -197,6 +268,7 @@ pipeline = Pipeline(
 | `--quality`* | 0 | Of the MP3s, from 0 (best) to 10 (smallest files), or a bitrate such as 192K |
 | `--lyrics-fallback`* | on | If the video doesn't work, look for a lyrics video of the song |
 | `--lyrics-timeout` | 30 | For each search for a lyrics video. There are up to four per song |
+| `--duplicates`* | skip | If the playlist has a song from several albums, such as the original and a best-of: skip downloads only one, the original if it can, keep downloads all. Exactly the same recording is always downloaded once. Never deletes any |
 | `--speed-limit` | 1 | MB per second for each song, or none |
 | `--sleep` | 5-15 | Random wait before each download |
 | `--timeout` | 300 | For one download, with its wait |
@@ -212,6 +284,7 @@ pipeline = Pipeline(
 | `--version-labels`* | on | Also write Remix, Live, Acoustic, Instrumental or Demo on its own (VERSION), if the title says so |
 | `--sort-names`* | the,a,an | Sort artists without these words at the start, so The Killers are under K. none turns it off |
 | `--earliest-year`* | on | If the playlist has the same recording from several albums, use the earliest year for all of them |
+| `--original-album`* | on | If the playlist has a song from several albums, but only one MP3 of it: write the original album with its year and cover, not a best-of |
 | `--totals`* | on | Write how many songs and discs there are as well, such as 7/10 |
 | `--compilation`* | on | Mark albums by various artists as compilations |
 | `--genres`* | 1 | How many genres are written. 0 writes none |
@@ -220,8 +293,26 @@ pipeline = Pipeline(
 | `--cover-sizes`* | original,640,300 | Widths in pixels, tried in this order. Spotify has original, 640, 300 and 64 |
 | `--cover-sources`* | spotify,youtube | Tried in this order. spotify has the album cover, youtube the picture of the video |
 | `--youtube-cover-sizes`* | 640,300 | Like cover-sizes, for pictures from YouTube. Usually the same without the original |
+| `--cover-jpg`* | on | Turn covers that simple players can't show into normal JPGs: other formats, colors for printing (CMYK), grayscale and progressive ones |
+| `--cover-max-width`* | none | Make wider covers smaller, or none |
+| `--cover-max-kb`* | none | Compress covers that are bigger than this, or none. Some players don't show big ones |
+| `--cover-quality`* | 2 | Of covers that are converted, from 1 (best) to 31. Too big ones get less if they need to |
 | `--cover-retries` | 3 | How often a cover is tried if the connection fails |
 | `--cover-timeout` | 15 | Wait for an answer about a cover |
+| `--lyrics`* | best | From lrclib.net. best takes timed ones, which players can show line by line, or plain ones if there are none. timed and plain take only those. off adds none |
+| `--lyrics-place`* | mp3 | Write them into the mp3, into a file next to it (.lrc if they are timed, otherwise .txt), or both |
+| `--lyrics-length-difference`* | 5 | If the MP3 is longer or shorter than the song by more than this, the times would be wrong, so it gets no timed lyrics. none doesn't care |
+| `--lyrics-pause` | 2 | Wait between two questions to lrclib.net. It refuses who asks too fast. Then the pauses get longer |
+| `--lyrics-tries` | 3 | How often it is asked for a song if it doesn't answer |
+| `--lyrics-answer-timeout` | 20 | Wait for an answer from lrclib.net |
+| `--volume`* | tags | So that all songs are equally loud. tags only writes how loud a song is, for players that can use it (ReplayGain, Sound Check). file changes the volume in the MP3, which works everywhere. The quiet and loud parts of a song keep their difference. off does nothing |
+| `--loudness`* | -14 | How loud songs should be. Lower is quieter. Spotify uses -14 as well |
+| `--max-peak`* | -1 | Songs are made louder only until their loudest moment reaches this, so that nothing is distorted |
+| `--trim-silence`* | off | Remove long silence at the end of songs. Changes the MP3 |
+| `--silence-over`* | 3 | How long it has to be for that |
+| `--silence-kept`* | 1 | How much of it stays |
+| `--silence-level`* | -60 | What is quieter than this counts as silence |
+| `--keep-unedited` | on | If the sound of a song is changed, also keep the MP3 without the changes, in the folder unedited/. Without it, this can't be taken back |
 <!-- end of options -->
 
 The options with a * change how the songs turn out, so `spotyt` remembers them for each playlist (in `out/.options`). If you use

@@ -1,10 +1,18 @@
-"""Looking after songs that are already there: checking, bigger covers, more details, other tags."""
+"""Looking after songs that are already there: checking, bigger covers, lyrics, the volume, more details, other tags."""
+import os
 from contextlib import nullcontext
 from dataclasses import replace
+from functools import partial
 
 from spotyt.audio.artwork import replace_covers
 from spotyt.audio.check import check_songs
+from spotyt.audio.covers import SPOTIFY
+from spotyt.audio.files import assign_filenames
+from spotyt.audio.lrclib import LyricsFinder
+from spotyt.audio.lyrics import LyricsWriter, add_lyrics
+from spotyt.audio.originals import with_original_albums
 from spotyt.audio.retag import retag_songs, undo_songs
+from spotyt.audio.sound import SoundEditor, adjust_sound
 from spotyt.audio.versions import earliest_years
 from spotyt.earlier import read_export
 from spotyt.errors import SpotytError
@@ -15,7 +23,7 @@ from spotyt.remembered import earlier_settings, lasting_options, options_for_upd
 from spotyt.spotify.details import add_details, copy_details, lacking_details
 from spotyt.spotify.tracks import get_liked_songs, get_playlist_tracks
 from spotyt.store import save_tracks
-from spotyt.undo import UndoLog, last_update
+from spotyt.undo import UndoLog, forget_update, last_update, old_cover
 
 logger = get_logger("pipeline")
 
@@ -32,7 +40,8 @@ class Upkeep:
 
     def update(self, playlist, preview=False, on_progress=None):
         """
-        Gives songs that are already downloaded the tags that new ones get. The music, the covers and all other tags stay.
+        Gives songs that are already downloaded the tags that new ones get. The music and all other tags stay.
+        A cover only changes if the song gets the original album, see original_album of Tags.
         preview: only look, change nothing. undo_update() takes it back.
         on_progress(done, total, song, result, changes) and the counts: {"changed", "same", "failed", "missing"}, see
         retag_songs() in audio/retag.py. changes: {tag: (values before, values after)}. on_other_options is asked first
@@ -41,9 +50,10 @@ class Upkeep:
         earlier, remembered = earlier_settings(playlist, "tags", self.tag_settings), remembered_options(playlist)
         with options_for_update(self, playlist, "tags", preview):
             years = earliest_years(playlist.songs) if self.tag_settings.earliest_year else None
-            how = {"settings": self.tag_settings, "years": years, "earlier": earlier, "threads": self.threads, "on_progress": on_progress}
+            how = {"settings": self.tag_settings, "years": years, "earlier": earlier, "threads": self.threads, "on_progress": on_progress,
+                   "covers": self.covers.changed(sources=(SPOTIFY,)) if SPOTIFY in self.covers.sources else None}
             with nullcontext() if preview else self._changing_songs(playlist), UndoLog(playlist, remembered) as log:
-                return retag_songs(playlist.songs, str(playlist.songs_folder), before_change=None if preview else log.note, **how)
+                return retag_songs(self._with_albums(playlist), str(playlist.songs_folder), before_change=None if preview else log.note, **how)
 
     def undo_update(self, playlist, on_progress=None):
         """
@@ -56,19 +66,46 @@ class Upkeep:
             if not last:
                 raise SpotytError(f"There is no update of {playlist.name} to take back")
             file, options, changes = last
-            counts = undo_songs(playlist.songs, str(playlist.songs_folder), changes, self.threads, on_progress)
+            counts = undo_songs(playlist.songs, str(playlist.songs_folder), changes, partial(old_cover, file), self.threads, on_progress)
             if not counts["failed"]:  # otherwise it can be tried again
                 restore_options(playlist, options, "tags")
-                file.unlink()
+                forget_update(file)
         return counts
 
     def update_covers(self, playlist, on_progress=None):
         """
-        Gives songs that are already downloaded a bigger cover, if there is one. The music stays as it is.
+        Gives songs that are already downloaded a bigger cover, if there is one, and converts those that don't fit the settings
+        of the CoverFinder. The music stays as it is.
         on_progress(done, total, song, result) and the counts: {"updated", "kept", "failed", "missing"}, see audio/artwork.py
         """
         with lasting_options(self, playlist, "covers", ask=False), self._changing_songs(playlist):
-            return replace_covers(playlist.songs, str(playlist.songs_folder), self.covers, on_progress)
+            return replace_covers(self._with_albums(playlist), str(playlist.songs_folder), self.covers, on_progress)
+
+    def add_lyrics(self, playlist, again=False, on_progress=None):
+        """
+        Gives songs that are already downloaded lyrics, see Lyrics in settings.py. Lyrics that are there stay, unless they are from an
+        earlier add_lyrics() and other ones are wanted now. With Lyrics(lyrics="off") it removes those. The music stays as it is.
+        again: also asks for songs that had none last time. on_progress and the counts: see add_lyrics() in audio/lyrics.py
+        """
+        self._check_searched(playlist)
+        folder, songs = str(playlist.songs_folder), playlist.songs
+        paths = [os.path.join(folder, f"{name}.mp3") for name in assign_filenames(songs, folder)]
+        with self._working_on(playlist), lasting_options(self, playlist, "lyrics", ask=False), self._changing_songs(playlist):
+            writer = LyricsWriter(LyricsFinder(self.lyrics_settings), again)
+            return add_lyrics(songs, paths, writer, on_progress, partial(save_tracks, songs, str(playlist.enriched_file)))
+
+    def adjust_sound(self, playlist, preview=False, on_progress=None):
+        """
+        Gives songs that are already downloaded the volume and the end that new ones get, see Sound in settings.py. Songs that were changed
+        before are made again from the unedited file. With Sound(volume="off") they are as they were.
+        preview: only measure, change nothing. on_progress and the counts: see adjust_sound() in audio/sound.py. on_other_options is asked first
+        """
+        self._check_searched(playlist)
+        with options_for_update(self, playlist, "sound", preview), nullcontext() if preview else self._changing_songs(playlist):
+            return adjust_sound(playlist.songs, str(playlist.songs_folder), self._sound_editor(playlist), self.threads, preview, on_progress)
+
+    def _sound_editor(self, playlist):
+        return SoundEditor(self.sound_settings, self.download_settings.quality, playlist.unedited_folder)
 
     def add_details(self, playlist):
         """
@@ -91,6 +128,10 @@ class Upkeep:
     def without_details(self, playlist):
         """How many songs add_details() could add something to. Doesn't ask Spotify"""
         return lacking_details([song.get("spotify", song) for song in playlist.songs])
+
+    def _with_albums(self, playlist):
+        folder = str(playlist.songs_folder)
+        return with_original_albums(playlist.songs, assign_filenames(playlist.songs, folder), folder, self.tag_settings.original_album)
 
     def _changing_songs(self, playlist):
         """Keeps other runs away from the MP3s"""

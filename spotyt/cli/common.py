@@ -30,13 +30,32 @@ def show_downloads(playlist, counts):
     logger.info(f"Songs: {playlist.songs_folder}")
     return counts["success"] > 0 or counts["skipped"] > 0
 
+def show_new_songs(tracks):
+    for track in tracks:
+        logger.info(f"{track.get('name') or 'Unknown title'} by {', '.join(track.get('artists') or [])}")
+    logger.info(f"New on Spotify: {len(tracks)}. This was only a preview, nothing was changed")
+    return True
+
 def show_cover(done, total, song, result):
     logger.info(f"[{done}/{total}] {song['spotify']['name']}: {result}")
 
 def show_covers(counts):
-    logger.info(f"Bigger covers: {counts['updated']}, kept: {counts['kept']}, not downloaded: {counts['missing']}")
+    logger.info(f"Better covers: {counts['updated']}, kept: {counts['kept']}, not downloaded: {counts['missing']}")
     if counts["failed"]:
         logger.warning(f"Without a cover: {counts['failed']}")
+    return not counts["failed"]
+
+def show_song_lyrics(done, total, song, result):
+    log = logger.debug if result in ("kept", "missing") else logger.info
+    log(f"[{done}/{total}] {song['spotify']['name']}: {'instrumental' if song.get('lyrics') == 'instrumental' else result}")
+
+def show_lyrics(counts):
+    logger.info(f"Timed lyrics: {counts['timed']}, plain: {counts['plain']}, there already: {counts['kept']}, none: {counts['none']}, "
+                f"not downloaded: {counts['missing']}")
+    if counts["removed"]:
+        logger.info(f"Removed: {counts['removed']}")
+    if counts["failed"]:
+        logger.warning(f"No answer: {counts['failed']}. The next time asks for them again")
     return not counts["failed"]
 
 def show_checked_song(done, total, song, result, explanation):

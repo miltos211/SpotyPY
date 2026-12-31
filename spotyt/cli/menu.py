@@ -16,6 +16,7 @@ MAIN_MENU = """
 3. Show my playlists
 4. One step only
 5. Create a YouTube playlist
+6. Get songs that are new on Spotify
 0. Exit
 Choose: """
 
@@ -36,7 +37,8 @@ Who can see it (Enter for private): """
 def run_menu(pipeline):
     """Returns when the user chooses Exit. A step that fails leads back to the menu"""
     pipeline.on_other_options = ask_about_options
-    actions = {"1": run_everything, "2": continue_run, "3": show_my_playlists, "4": run_one_step, "5": create_youtube_playlist}
+    actions = {"1": run_everything, "2": continue_run, "3": show_my_playlists, "4": run_one_step, "5": create_youtube_playlist,
+               "6": get_new_songs}
     while True:
         try:
             choice = ask_choice(MAIN_MENU, [*actions, "0"])
@@ -109,6 +111,11 @@ def run_everything(pipeline):
     ask_threads(pipeline)
     playlist, counts = pipeline.run_liked_songs(limit, fresh=fresh) if liked else pipeline.run(choice, fresh=fresh)
     finish(pipeline, playlist, counts)
+
+def get_new_songs(pipeline):
+    choice = ask_playlist()
+    ask_threads(pipeline)
+    show_downloads(*(pipeline.sync_liked_songs() if choice is LIKED_SONGS else pipeline.sync(choice)))
 
 def continue_run(pipeline):
     playlist = ask_songs_folder(ask_file(pipeline, searched=True), pipeline)

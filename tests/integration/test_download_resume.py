@@ -182,7 +182,8 @@ def test_a_crashing_song_does_not_stop_threads(tmp_path, monkeypatch):
 
 # Runs Pipeline in its own process, with artwork served locally
 DRIVER = f"""
-import sys
+import socket, sys
+socket.getaddrinfo = socket.create_connection = socket.socket.connect = None  # no network, like in the sandbox of conftest.py
 sys.path.insert(0, {str(ROOT)!r})
 from tests.support import modules
 modules.add_import_paths()
@@ -190,8 +191,8 @@ from tests.support.data import JPEG
 art = modules.load("artwork")
 art.embed_art_from_enriched = None
 modules.load("worker").embed_art_from_enriched = lambda entry, path, covers: art.embed_cover_art(path, JPEG)
-from spotyt import Download, Pipeline
-pipeline = Pipeline(threads=int(sys.argv[3]), download=Download(pace=None))
+from spotyt import Download, Lyrics, Pipeline
+pipeline = Pipeline(threads=int(sys.argv[3]), download=Download(pace=None), lyrics=Lyrics(lyrics="off"))
 pipeline.download(pipeline.open_file(sys.argv[1], songs_folder=sys.argv[2]))
 """
 

@@ -64,6 +64,7 @@ class Download:
     timeout: float = 300
     lyrics_fallback: bool = True
     lyrics_timeout: float = 30
+    duplicates: str = "skip"
     pace: tuple | None = (10, 20)  # a song takes 4 requests, and YouTube allows about 1000 an hour
     free_songs: int = 50
     pauses: tuple = (120, 300, 900)
@@ -79,6 +80,7 @@ class Download:
         if self.timeout <= self.sleep[1]:
             raise ValueError("timeout must be longer than the longest sleep, which is a part of it")
         _check_number("lyrics_timeout", self.lyrics_timeout, 1)
+        _check_word("duplicates", self.duplicates, ("keep", "skip"))
         if self.pace is not None:
             _check_range("pace", self.pace)
         _check_count("free_songs", self.free_songs)
@@ -100,6 +102,7 @@ class Tags:
     version_labels: bool = True
     sort_names: tuple | None = ("the", "a", "an")
     earliest_year: bool = True
+    original_album: bool = True
     totals: bool = True
     compilation: bool = True
     genres: int = 1
@@ -114,6 +117,50 @@ class Tags:
         if self.sort_names is not None and (not isinstance(self.sort_names, (tuple, list)) or not all(isinstance(word, str) for word in self.sort_names)):
             raise ValueError("sort_names must be a list of words, or None")
         _check_count("genres", self.genres)
+
+@dataclass(frozen=True)
+class Lyrics:
+    """options.py says what each one does. The values are checked here"""
+    lyrics: str = "best"
+    place: str = "mp3"
+    length_difference: float | None = 5
+    pause: float = 2  # 0.3 was refused after a few songs
+    tries: int = 3
+    timeout: float = 20
+
+    def __post_init__(self):
+        _check_word("lyrics", self.lyrics, ("best", "timed", "plain", "off"))
+        _check_word("place", self.place, ("mp3", "file", "both"))
+        if self.length_difference is not None:
+            _check_number("length_difference", self.length_difference)
+        _check_number("pause", self.pause)
+        _check_count("tries", self.tries, 1)
+        _check_number("timeout", self.timeout, 1)
+
+@dataclass(frozen=True)
+class Sound:
+    """options.py says what each one does. The values are checked here"""
+    volume: str = "tags"
+    loudness: float = -14
+    max_peak: float = -1  # MP3s get a bit higher than what they were made from
+    trim_silence: bool = False
+    silence_over: float = 3
+    silence_kept: float = 1
+    silence_level: float = -60
+    keep_unedited: bool = True
+
+    def __post_init__(self):
+        _check_word("volume", self.volume, ("tags", "file", "off"))
+        _check_number("loudness", self.loudness, -40, 0)
+        _check_number("max_peak", self.max_peak, -20, 0)
+        _check_number("silence_over", self.silence_over)
+        _check_number("silence_kept", self.silence_kept, 0, self.silence_over)
+        _check_number("silence_level", self.silence_level, -100, -20)
+
+    @property
+    def edits(self):
+        """If the sound itself is changed, not only the tags"""
+        return self.volume == "file" or self.trim_silence
 
 def _is_quality(quality):
     if isinstance(quality, str):

@@ -4,18 +4,24 @@ import os
 from mutagen.id3 import APIC, ID3
 from mutagen.mp3 import MP3
 
-from spotyt.audio.covers import CoverFinder, image_width
+from spotyt.audio.covers import CoverFinder, make_cover
 from spotyt.audio.files import COMPLETE, NO_COVER, assign_filenames, check_entry_file, detect_image_format, edit_copy, save_tags
+from spotyt.audio.images import image_width
+from spotyt.audio.originals import with_album_of
 from spotyt.log import get_logger
 
 logger = get_logger("artwork")
+
+def _as_tagged(song, path):
+    """The song with the album that is in its MP3, whose cover belongs to it"""
+    return with_album_of(song, str(ID3(path).get("TALB", ""))) if song.get("albums") else song
 
 def embed_art_from_enriched(enriched_entry, file_path, covers=None):
     """
     Finds the cover of a song and adds it to its MP3. covers: a CoverFinder with other sizes or sources.
     Returns { status: 200 } or { status: 400, error: str }
     """
-    cover = (covers or CoverFinder()).find(enriched_entry)
+    cover = (covers or CoverFinder()).find(_as_tagged(enriched_entry, file_path))
     if not cover:
         return { "status": 400, "error": "No cover found" }
     return embed_cover_art(file_path, cover.data, cover.mime_type)
@@ -50,9 +56,9 @@ def _add_cover(file_path, image_bytes, mime_type):
 
 def replace_covers(songs, folder, covers=None, on_progress=None):
     """
-    Replaces the covers of songs that are already there, if there is a bigger one.
+    Replaces the covers of songs that are already there, if there is a bigger one, or if they have to be converted.
     on_progress(done, total, song, result) is called after each song. result: one of the words below.
-    Returns how many: {"updated", "kept", "failed", "missing"}. kept: big enough, or nothing bigger was found.
+    Returns how many: {"updated", "kept", "failed", "missing"}. kept: fine, or nothing better was found.
     failed: it still has no cover, or it couldn't be saved. missing: not downloaded
     """
     covers = covers or CoverFinder()
@@ -64,15 +70,23 @@ def replace_covers(songs, folder, covers=None, on_progress=None):
             on_progress(done, len(songs), song, result)
     return counts
 
+def _better_cover(song, current, covers):
+    """A bigger one, or the current one converted. None if there is nothing to do. current: the image, or b"" """
+    width = image_width(current)
+    if width < covers.enough:
+        cover = covers.find(song)
+        if cover and (not current or cover.width > width):
+            return cover
+    converted = covers.rules.apply(current) if current else current
+    return make_cover(converted) if converted != current else None
+
 def _update_cover(song, path, covers):
     status = check_entry_file(path, song)
     if status not in (COMPLETE, NO_COVER):
         return "missing"
-    width = max((image_width(picture.data) for picture in ID3(path).getall('APIC')), default=0)
-    if width >= covers.enough:
-        return "kept"
-    cover = covers.find(song)
-    if not cover or (status == COMPLETE and cover.width <= width):
+    current = max((picture.data for picture in ID3(path).getall('APIC')), key=image_width, default=b"") if status == COMPLETE else b""
+    cover = _better_cover(_as_tagged(song, path), current, covers)
+    if not cover:
         return "kept" if status == COMPLETE else "failed"
     result = embed_cover_art(path, cover.data, cover.mime_type)
     if result["status"] != 200:

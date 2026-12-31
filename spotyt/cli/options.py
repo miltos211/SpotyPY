@@ -7,13 +7,16 @@ from spotyt.cli.common import ask_choice
 from spotyt.log import get_logger
 from spotyt.options import OPTIONS, as_text, options_of
 from spotyt.remembered import NEW, SAME, STOP, remembered_options
-from spotyt.settings import Download, Export, Search, Tags
+from spotyt.settings import Download, Export, Lyrics, Search, Sound, Tags
 
 logger = get_logger("spotyt")
 
 KEEP_TRYING = 3600  # seconds
-CLASSES = {"export": Export, "search": Search, "download": Download, "tags": Tags, "covers": CoverFinder}
-TITLES = {"export": "Reading Spotify's lists", "search": "Searching videos", "download": "Downloading", "tags": "Tags", "covers": "Covers"}
+CLASSES = {"export": Export, "search": Search, "download": Download, "tags": Tags, "covers": CoverFinder, "lyrics": Lyrics,
+           "sound": Sound}
+TITLES = {"export": "Reading Spotify's lists", "search": "Searching videos", "download": "Downloading", "tags": "Tags", "covers": "Covers",
+          "lyrics": "Lyrics", "sound": "Volume and silence"}
+LATER = {"tags": "update", "covers": "covers", "lyrics": "lyrics", "sound": "sound"}  # commands that change songs that are there
 
 def _usual_value(option):
     return as_text(option, getattr(CLASSES[option.group](), option.field))
@@ -35,7 +38,7 @@ def add_options(parser, group, only=None):
             section.add_argument(option.flag, type=_reader(option), metavar=option.values, **settings)
         else:
             section.add_argument(option.flag, action=argparse.BooleanOptionalAction, **settings)
-    if group == "download":
+    if group == "download" and not only:
         section.add_argument("--keep-trying", action="store_true",
                              help="If YouTube keeps blocking us, try one song about every hour instead of stopping")
 
@@ -75,8 +78,8 @@ def describe_changes(playlist, changes):
     return "\n".join([f"{playlist.name} has songs that were made with other options:", *lines])
 
 def _hint(changes):
-    """Tags are the only ones that songs can get later"""
-    return " To change the tags of those as well, use: spotyt update" if any(change.option.group == "tags" for change in changes) else ""
+    commands = [f"spotyt {command}" for group, command in LATER.items() if any(change.option.group == group for change in changes)]
+    return f" To change those as well, use: {', '.join(commands)}" if commands else ""
 
 def ask_about_options(playlist, changes):
     """See on_other_options in Pipeline"""

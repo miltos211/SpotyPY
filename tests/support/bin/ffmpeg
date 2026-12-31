@@ -1,0 +1,5 @@
+#!/bin/bash
+# Only has to be there, and says that every song is as loud as it should be. With $REAL_FFMPEG it is that one
+if [ -n "$REAL_FFMPEG" ]; then exec "$REAL_FFMPEG" "$@"; fi
+case "$*" in *ebur128*) echo "out_time_us=1000000"; echo "I: -14.0 LUFS Peak: -1.0 dBFS" >&2 ;; esac
+exit 0

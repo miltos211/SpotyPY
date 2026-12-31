@@ -52,7 +52,7 @@ class TestUpdate:
             counts = artwork.replace_covers([data], str(tmp_path), on_progress=lambda *step: steps.append(step))
             result = next(name for name, count in counts.items() if count)
             assert steps == [(1, 1, data, result)] and sum(counts.values()) == 1
-            return result, [load("covers").image_width(c.data) for c in covers(path)] if path.exists() else None
+            return result, [load("images").image_width(c.data) for c in covers(path)] if path.exists() else None
         return run
 
     @pytest.mark.parametrize("old, online, expected", [

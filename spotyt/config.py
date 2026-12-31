@@ -7,6 +7,7 @@ PROJECT = Path(__file__).resolve().parents[1]
 
 # Folders, inside the folder where the pipeline works
 OUT_FOLDER = "out"
+UNEDITED_FOLDER = "unedited"
 SONGS_FOLDER = "songs"
 
 # Logins, see logins.py

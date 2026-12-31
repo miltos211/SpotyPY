@@ -155,7 +155,7 @@ def test_huge_download_is_stopped(web, monkeypatch):
 @pytest.mark.parametrize("data, width", [
     (jpeg(640), 640), (b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x03\x20", 800), (JPEG, 0), (b"", 0), (b"\xff\xd8\xff", 0), (b"GIF89a", 0)])
 def test_width(data, width):
-    assert covers.image_width(data) == width
+    assert load("images").image_width(data) == width
 
 
 def test_the_connection_is_kept(web, monkeypatch):

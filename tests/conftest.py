@@ -70,8 +70,8 @@ def answers(monkeypatch):
 
 
 class Response:
-    def __init__(self, content=b"", payload=None, status=200):
-        self.content, self.payload, self.status_code = content, payload, status
+    def __init__(self, content=b"", payload=None, status=200, headers=None):
+        self.content, self.payload, self.status_code, self.headers = content, payload, status, headers or {}
 
     def raise_for_status(self):
         if self.status_code >= 400:
@@ -114,6 +114,7 @@ def web(monkeypatch):
     covers = modules.load("covers")
     monkeypatch.setattr(requests.Session, "get", lambda session, url, **options: get(url, **options))
     monkeypatch.setattr(covers, "time", SimpleNamespace(sleep=lambda seconds: None))  # only there, not everywhere
+    monkeypatch.setattr(modules.load("lrclib"), "time", SimpleNamespace(sleep=lambda seconds: None, monotonic=lambda: 0))
     return fake
 
 
@@ -157,13 +158,11 @@ class FakeYtDlp:
 
 @pytest.fixture
 def ytdlp_command(tmp_path_factory, monkeypatch):
-    """Puts a fake yt-dlp first on PATH"""
+    """Puts a fake yt-dlp, ffmpeg and node first on PATH"""
     home = tmp_path_factory.mktemp("ytdlp")
-    write_executable(home / "yt-dlp", f'exec "{sys.executable}" "{modules.ROOT}/tests/support/fake_ytdlp.py" "$@"')
-    for tool in ("ffmpeg", "node"):  # only have to be there
-        write_executable(home / tool, "exit 0")
     monkeypatch.setenv("FAKE_YTDLP", str(home))
-    monkeypatch.setenv("PATH", f"{home}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("FAKE_PYTHON", sys.executable)
+    monkeypatch.setenv("PATH", f"{modules.ROOT / 'tests/support/bin'}{os.pathsep}{os.environ['PATH']}")
     return FakeYtDlp(home)
 
 

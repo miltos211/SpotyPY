@@ -45,6 +45,31 @@ def version_labels(title):
     endings = [ending for _, ending in _endings(title)]
     return [label for label, pattern in LABELS.items() if any(pattern.search(ending) for ending in endings)]
 
+def _same_song_key(track):
+    """None if too little is known. Clean and explicit versions are different songs"""
+    title, artist = words(split_title(track.get("name") or "")[0]), words((track.get("artists") or [""])[0])
+    return (title, artist, bool(track.get("explicit"))) if title and artist and track.get("duration_ms") else None
+
+def _add_to_group(similar, position, length):
+    """similar: [(length of the first song, positions)]"""
+    for first, group in similar:
+        if abs(first - length) <= SAME_LENGTH:
+            group.append(position)
+            return
+    similar.append((length, [position]))
+
+def same_songs(songs):
+    """
+    Lists of positions: songs with the same title, artist and length, such as an original and its remaster.
+    Live versions and remixes have another title
+    """
+    groups = {}
+    for position, track in enumerate(song.get("spotify") or {} for song in songs):
+        key = _same_song_key(track)
+        if key:
+            _add_to_group(groups.setdefault(key, []), position, track["duration_ms"])
+    return [group for similar in groups.values() for _, group in similar if len(group) > 1]
+
 def release_year(track):
     """As a text, or None if it isn't known"""
     year = str(track.get("release_date") or "").strip().split("-")[0]

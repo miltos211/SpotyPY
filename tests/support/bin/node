@@ -1,0 +1,3 @@
+#!/bin/bash
+# Only has to be there
+exit 0
