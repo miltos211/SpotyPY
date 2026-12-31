@@ -1,5 +1,4 @@
 """Looks for broken and wrong MP3s: plays each one without sound and compares its length. Changes nothing."""
-import os
 import re
 import shutil
 import subprocess
@@ -7,7 +6,7 @@ from threading import Event
 
 from mutagen.mp3 import MP3
 
-from spotyt.audio.files import COMPLETE, DAMAGED, NO_COVER, assign_filenames, check_entry_file
+from spotyt.audio.files import COMPLETE, DAMAGED, NO_COVER, check_entry_file
 from spotyt.errors import ToolMissing
 from spotyt.log import get_logger
 from spotyt.settings import Search
@@ -46,9 +45,9 @@ def _examine(song, path, most):
     difference = _wrong_length(song, played, most)
     return ("wrong_length", difference) if difference else ("fine", "")
 
-def check_songs(songs, folder, threads=1, most=Search.max_length_difference, on_progress=None):
+def check_songs(songs, paths, threads=1, most=Search.max_length_difference, on_progress=None):
     """
-    most: how many seconds a song can be longer or shorter than on Spotify. None: don't compare
+    paths: the MP3 of each song. most: how many seconds a song can be longer or shorter than on Spotify. None: don't compare
     on_progress(done, total, song, result, explanation) is called after each song.
     Returns {"fine", "broken", "wrong_length", "missing"}, each with a list of songs. missing: not downloaded.
     Raises ToolMissing without ffmpeg
@@ -57,11 +56,11 @@ def check_songs(songs, folder, threads=1, most=Search.max_length_difference, on_
         raise ToolMissing("ffmpeg is needed to check songs: https://ffmpeg.org")
     results, stop = {"fine": [], "broken": [], "wrong_length": [], "missing": []}, Event()
 
-    def check(song, name):
-        return None if stop.is_set() else _examine(song, os.path.join(folder, f"{name}.mp3"), most)
+    def check(song, path):
+        return None if stop.is_set() else _examine(song, path, most)
 
     with worker_pool(threads or 1, on_stop=stop.set) as executor:
-        futures = {executor.submit(check, song, name): song for song, name in zip(songs, assign_filenames(songs, folder))}
+        futures = {executor.submit(check, song, path): song for song, path in zip(songs, paths)}
         for done, future in enumerate(as_finished(futures), 1):
             song, (result, explanation) = futures[future], future.result()
             results[result].append(song)

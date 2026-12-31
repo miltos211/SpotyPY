@@ -12,29 +12,32 @@ EDIT_MARK = "SPOTYT_SOUND"  # what was changed in the sound
 class Edit(NamedTuple):
     """
     recipe: the settings it was made with, "" if the sound was left alone. gain: in dB. cut: seconds of silence that are gone.
-    Both are 0 if the song was fine as it was
+    parts: what was cut out before that, as ((start, end), ...) in seconds of the unedited file.
+    They are 0 or empty if the song was fine as it was
     """
     recipe: str = ""
     gain: float = 0
     cut: float = 0
+    parts: tuple = ()
 
     @property
     def is_changed(self):
-        return bool(self.gain or self.cut)
+        return bool(self.gain or self.cut or self.parts)
 
-def edit_recipe(settings):
-    """What decides how the sound is changed. Empty if it stays as it is"""
+def edit_recipe(settings, with_parts=False):
+    """What decides how the sound is changed. Empty if it stays as it is. with_parts: if SponsorBlock was asked for this song"""
     parts = [f"volume {settings.loudness:g} {settings.max_peak:g}"] if settings.volume == "file" else []
     if settings.trim_silence:
         parts.append(f"silence {settings.silence_over:g} {settings.silence_kept:g} {settings.silence_level:g}")
-    return ", ".join(parts)
+    return ", ".join(parts + ["sponsorblock"] * with_parts)
 
 def _values_of(tags, name):
     return [str(text) for frame in tags.getall(f"TXXX:{name}") for text in frame.text]
 
 def read_edit(tags):
     try:
-        return Edit(**json.loads(_values_of(tags, EDIT_MARK)[0]))
+        edit = Edit(**json.loads(_values_of(tags, EDIT_MARK)[0]))
+        return edit._replace(parts=tuple((start, end) for start, end in edit.parts))
     except (IndexError, TypeError, ValueError):
         return Edit()
 

@@ -2,8 +2,10 @@
 import math
 import re
 from dataclasses import dataclass
+from string import Formatter
 
 EXPLICIT = ("same", "prefer", "any")
+NAME_FIELDS = ("title", "artist", "artists", "albumartist", "album", "year", "track", "genre")
 
 def _check_number(name, value, least=0, most=math.inf):
     is_number = isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
@@ -147,6 +149,7 @@ class Sound:
     silence_over: float = 3
     silence_kept: float = 1
     silence_level: float = -60
+    sponsorblock: bool = False
     keep_unedited: bool = True
 
     def __post_init__(self):
@@ -160,7 +163,30 @@ class Sound:
     @property
     def edits(self):
         """If the sound itself is changed, not only the tags"""
+        return self.edits_all or self.sponsorblock
+
+    @property
+    def edits_all(self):
+        """Not only songs from normal videos"""
         return self.volume == "file" or self.trim_silence
+
+def fields_of(pattern):
+    """["track", "title"] for "{track} {title}". Raises ValueError"""
+    parts = list(Formatter().parse(pattern))
+    if any(name is not None and (name not in NAME_FIELDS or form or kind) for _, name, form, kind in parts):
+        raise ValueError(f"names can use {', '.join(f'{{{name}}}' for name in NAME_FIELDS)}")
+    return [name for _, name, _, _ in parts if name]
+
+@dataclass(frozen=True)
+class Files:
+    """options.py says what each one does. The values are checked here"""
+    names: str = "{title}"
+
+    def __post_init__(self):
+        if not isinstance(self.names, str) or "title" not in fields_of(self.names.split("/")[-1]):
+            raise ValueError("names must have {title} in the name of the file, such as {artist}/{title}")
+        if re.search(r'[<>:"\\|?*\x00-\x1f]', self.names) or any(not part.strip(". ") for part in self.names.split("/")):
+            raise ValueError('names must be folders and a file without <>:"\\|?*, such as {artist}/{title}')
 
 def _is_quality(quality):
     if isinstance(quality, str):

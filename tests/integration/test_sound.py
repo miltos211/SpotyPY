@@ -22,7 +22,8 @@ OFF, FILE, TRIM = Sound(volume="off"), Sound(volume="file"), Sound(volume="off",
 def videos(tmp_path_factory):
     """A loud song with silence at the end, and one that is fine"""
     folder = tmp_path_factory.mktemp("youtube")
-    return {ending: [make_sound(folder / f"loud.{ending}", 4, -5, 6), make_sound(folder / f"fine.{ending}", 4, -10)] for ending in ("opus", "mp3")}
+    files = {ending: [make_sound(folder / f"loud.{ending}", 4, -5, 6), make_sound(folder / f"fine.{ending}", 4, -10)] for ending in ("opus", "mp3")}
+    return {**files, "mixed": [files["opus"][0], files["mp3"][1]]}
 
 
 @pytest.fixture

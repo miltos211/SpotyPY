@@ -5,7 +5,7 @@ from mutagen.id3 import APIC, ID3
 from mutagen.mp3 import MP3
 
 from spotyt.audio.covers import CoverFinder, make_cover
-from spotyt.audio.files import COMPLETE, NO_COVER, assign_filenames, check_entry_file, detect_image_format, edit_copy, save_tags
+from spotyt.audio.files import COMPLETE, NO_COVER, check_entry_file, detect_image_format, edit_copy, save_tags
 from spotyt.audio.images import image_width
 from spotyt.audio.originals import with_album_of
 from spotyt.log import get_logger
@@ -54,17 +54,17 @@ def _add_cover(file_path, image_bytes, mime_type):
     save_tags(audio.tags, file_path)
     return { "status": 200, "size": len(image_bytes), "mime_type": mime_type }
 
-def replace_covers(songs, folder, covers=None, on_progress=None):
+def replace_covers(songs, paths, covers=None, on_progress=None):
     """
-    Replaces the covers of songs that are already there, if there is a bigger one, or if they have to be converted.
+    Replaces the covers of songs that are already there, if there is a bigger one, or if they have to be converted. paths: the MP3 of each song.
     on_progress(done, total, song, result) is called after each song. result: one of the words below.
     Returns how many: {"updated", "kept", "failed", "missing"}. kept: fine, or nothing better was found.
     failed: it still has no cover, or it couldn't be saved. missing: not downloaded
     """
     covers = covers or CoverFinder()
     counts = {"updated": 0, "kept": 0, "failed": 0, "missing": 0}
-    for done, (song, name) in enumerate(zip(songs, assign_filenames(songs, folder)), 1):
-        result = _update_cover(song, os.path.join(folder, f"{name}.mp3"), covers)
+    for done, (song, path) in enumerate(zip(songs, paths), 1):
+        result = _update_cover(song, path, covers)
         counts[result] += 1
         if on_progress:
             on_progress(done, len(songs), song, result)

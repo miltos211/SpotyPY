@@ -14,6 +14,7 @@ SONGS_FOLDER = "songs"
 ENV_FILE = PROJECT / ".env"
 SPOTIFY_LOGIN = Path.home() / ".spotyt" / "spotify.json"
 YOUTUBE_LOGIN = Path.home() / ".spotyt" / "youtube.json"
+PRESETS_FILE = Path.home() / ".spotyt" / "presets.json"  # the user's own, see presets.py
 OLD_SPOTIFY_LOGIN = PROJECT / ".cache"  # of earlier versions
 HEADERS_FILE = "headers_auth.json"  # YouTube Music, optional. Made with: ytmusicapi browser --file headers_auth.json
 

@@ -1,4 +1,5 @@
-"""The command spotyt sound: makes downloaded songs equally loud and removes silence, after a warning."""
+"""The command spotyt sound: makes downloaded songs equally loud, removes silence and talking, after a warning."""
+from spotyt.audio.sponsorblock import seconds_of
 from spotyt.cli.update import ask_before_change
 from spotyt.log import get_logger
 
@@ -8,15 +9,19 @@ def _warning(playlist, settings):
     """What happens to the MP3s, in words"""
     if not settings.edits:
         return "Only tags are written. Songs whose sound was changed before get their unedited sound back."
-    text = "This changes the sound of the MP3s. They are converted again, which costs a little quality."
+    which = "the MP3s" if settings.edits_all else "MP3s from normal videos and lyrics videos, if they have parts without music"
+    text = f"This changes the sound of {which}. They are converted again, which costs a little quality."
     if not settings.keep_unedited:
         return f"{text} The unedited ones are NOT kept, so it can't be taken back."
-    size = sum(file.stat().st_size for file in playlist.songs_folder.glob("*.mp3")) / 1e9
+    if not settings.edits_all:
+        return f"{text} The unedited ones are kept in {playlist.unedited_folder}. spotyt sound --no-sponsorblock takes it back."
+    size = sum(file.stat().st_size for file in playlist.songs_folder.rglob("*.mp3")) / 1e9
     return f"{text} The unedited ones are kept in {playlist.unedited_folder}, which needs up to {size:.1f} GB. spotyt sound --volume off takes it back."
 
 def _describe_change(change):
     parts = []
     if change.edit:
+        parts += [f"{seconds_of(change.edit.parts):.1f} s without music removed"] * bool(change.edit.parts)
         parts += [f"volume {change.edit.gain:+.1f} dB"] * bool(change.edit.gain) + [f"{change.edit.cut:.1f} s of silence removed"] * bool(change.edit.cut)
         parts = parts or ["unedited"]
     if change.gain is not None:

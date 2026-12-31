@@ -82,3 +82,22 @@ def run_update(pipeline, playlist, args):
     if args.preview:
         logger.info("This was only a preview, nothing was changed")
     return success
+
+def run_rename(pipeline, playlist, args):
+    """The command spotyt rename. Returns False if songs failed"""
+    shown = []
+
+    def show(done, total, song, result, names):
+        shown.append(names)
+        (logger.info if len(shown) <= 4 * SHOWN else logger.debug)(f"{names[0]}.mp3 -> {names[1]}.mp3")
+        if len(shown) == 4 * SHOWN + 1:
+            logger.info("... (--debug shows every song)")
+
+    pipeline.on_other_options = ask_before_change(args, "All downloaded songs get the new names. The same command with the earlier names takes it back.")
+    counts = pipeline.rename(playlist, args.preview, show)
+    logger.info(f"{'Would be renamed' if args.preview else 'Renamed'}: {counts['changed']}, as they are: {counts['same']}, not downloaded: {counts['missing']}")
+    if counts["failed"]:
+        logger.warning(f"Failed: {counts['failed']}. They have the names they had")
+    if args.preview:
+        logger.info("This was only a preview, nothing was changed")
+    return not counts["failed"]

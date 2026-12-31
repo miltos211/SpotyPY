@@ -4,9 +4,9 @@ from dataclasses import dataclass
 
 # Where Pipeline keeps the settings of each group, and what they are called in Python
 GROUPS = {"export": "export_settings", "search": "search_settings", "download": "download_settings", "tags": "tag_settings", "covers": "covers",
-          "lyrics": "lyrics_settings", "sound": "sound_settings"}
+          "lyrics": "lyrics_settings", "sound": "sound_settings", "files": "file_settings"}
 CLASSES = {"export": "Export", "search": "Search", "download": "Download", "tags": "Tags", "covers": "CoverFinder",
-           "lyrics": "Lyrics", "sound": "Sound"}
+           "lyrics": "Lyrics", "sound": "Sound", "files": "Files"}
 
 @dataclass(frozen=True)
 class Option:
@@ -33,6 +33,10 @@ class Option:
     @property
     def python(self):
         return f"{CLASSES[self.group]}({self.field}=...)"
+
+    def from_text(self, text):
+        """The value of what is written in the command, "on" and "off" for those without one. Raises ValueError"""
+        return self.read(text) if self.read else text == "on"
 
 # Reading and showing values
 
@@ -165,8 +169,15 @@ OPTIONS = (
     Option("silence-over", "sound", "silence_over", "How long it has to be for that", "SECONDS", _number, lasting=True),
     Option("silence-kept", "sound", "silence_kept", "How much of it stays", "SECONDS", _number, lasting=True),
     Option("silence-level", "sound", "silence_level", "What is quieter than this counts as silence", "DB", _number, lasting=True),
+    Option("sponsorblock", "sound", "sponsorblock", "Remove parts without music, such as talking at the start. Only from normal videos and lyrics "
+           "videos, never from official songs. The users of SponsorBlock (sponsor.ajay.app) mark them, so not every video has them. Changes the MP3",
+           lasting=True),
     Option("keep-unedited", "sound", "keep_unedited", "If the sound of a song is changed, also keep the MP3 without the changes, in the folder "
            "unedited/. Without it, this can't be taken back"),
+
+    Option("file-names", "files", "names", "What the MP3s are called, in quotes. A / makes folders. Possible: {title}, {artist} (the first one), {artists}, "
+           "{albumartist}, {album}, {year}, {track} and {genre}. For one folder per album: {albumartist}/{album} ({year})/{track} {title}",
+           "PATTERN", str, lasting=True),
 )
 
 def options_of(*groups, lasting=False):

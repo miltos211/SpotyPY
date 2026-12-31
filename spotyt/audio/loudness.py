@@ -39,9 +39,17 @@ def _end_of_music(report, length):
         return length
     return max(float(starts[-1]), 0)
 
-def measure(path, settings):
-    """settings: a Sound, which says what counts as silence. Plays the whole song, which takes a second or two. Raises SoundError"""
-    filters = f"silencedetect=noise={settings.silence_level}dB:d={max(settings.silence_over, 0.1)},ebur128=peak=true:framelog=verbose"
+def _without(parts):
+    """The start of a list of filters. parts: ((start, end), ...) in seconds"""
+    skipped = "+".join(f"between(t,{start},{end})" for start, end in parts)
+    return f"aselect='not({skipped})',asetpts=N/SR/TB," if parts else ""
+
+def measure(path, settings, parts=()):
+    """
+    settings: a Sound, which says what counts as silence. parts: ((start, end), ...), measures the song as if they were gone.
+    Plays the whole song, which takes a second or two. Raises SoundError
+    """
+    filters = f"{_without(parts)}silencedetect=noise={settings.silence_level}dB:d={max(settings.silence_over, 0.1)},ebur128=peak=true:framelog=verbose"
     result = _run_ffmpeg("-i", path, "-map", "0:a:0", "-af", filters, "-f", "null", "-progress", "pipe:1", "-")
     loudness = _last_number(r"\bI:\s+(-?[\d.]+|-?inf|nan) LUFS", result.stderr)
     peak = _last_number(r"\bPeak:\s+(-?[\d.]+|-?inf|nan) dBFS", result.stderr)
@@ -56,13 +64,14 @@ def volume_change(measured, settings):
     change = settings.loudness - measured.loudness
     return round(min(change, max(settings.max_peak - measured.peak, 0)), 2)
 
-def convert(source, target, quality, length, gain=0):
+def convert(source, target, quality, length, gain=0, parts=()):
     """
-    Makes an MP3 without tags. quality: like in Download. length: how many seconds of it. gain: in dB, the same for the whole song.
+    Makes an MP3 without tags. quality: like in Download. length: how many seconds of it, after the parts are cut out, see measure().
+    gain: in dB, the same for the whole song.
     Raises SoundError, also if the MP3 has another length
     """
-    volume = ["-af", f"volume={gain}dB"] if gain else []
+    changes = ["-af", f"{_without(parts)}volume={gain}dB"] if gain or parts else []
     size = ["-b:a", quality.lower()] if isinstance(quality, str) else ["-q:a", str(quality)]
-    _run_ffmpeg("-y", "-i", source, "-map", "0:a:0", "-map_metadata", "-1", *volume, "-t", f"{length:.3f}", "-c:a", "libmp3lame", *size, target)
+    _run_ffmpeg("-y", "-i", source, "-map", "0:a:0", "-map_metadata", "-1", *changes, "-t", f"{length:.3f}", "-c:a", "libmp3lame", *size, target)
     if abs(MP3(target).info.length - length) > 1:
         raise SoundError("The converted MP3 has the wrong length")

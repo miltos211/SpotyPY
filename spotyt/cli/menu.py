@@ -1,4 +1,6 @@
 """The menu of the spotyt command: asks what to do, then lets Pipeline do it. Can be removed without affecting the rest."""
+from functools import partial
+
 from spotyt.cli.common import ask_choice, describe_error, show_downloads, show_playlists, show_push
 from spotyt.cli.options import ask_about_options
 from spotyt.config import MAX_THREADS
@@ -36,7 +38,7 @@ Who can see it (Enter for private): """
 
 def run_menu(pipeline):
     """Returns when the user chooses Exit. A step that fails leads back to the menu"""
-    pipeline.on_other_options = ask_about_options
+    pipeline.on_other_options = partial(ask_about_options, preset=pipeline.preset)
     actions = {"1": run_everything, "2": continue_run, "3": show_my_playlists, "4": run_one_step, "5": create_youtube_playlist,
                "6": get_new_songs}
     while True:

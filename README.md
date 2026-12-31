@@ -191,7 +191,7 @@ spotyt run "My Playlist" --lyrics off        # new songs without lyrics
 
 From Python: `Pipeline(lyrics=Lyrics(lyrics="timed")).add_lyrics(playlist)`.
 
-### Volume and silence
+### Volume, silence and talking
 
 Songs from different albums are not equally loud. There are two ways to fix that:
 
@@ -206,6 +206,7 @@ spotyt sound "My Playlist" --preview         # measure songs you already have, c
 spotyt sound "My Playlist"                   # write the tags
 spotyt sound "My Playlist" --volume file     # change the MP3s, after a question
 spotyt sound "My Playlist" --trim-silence    # remove silence of more than 3 seconds at the end, 1 second stays
+spotyt sound "My Playlist" --sponsorblock    # remove talking from songs that come from normal videos
 spotyt sound "My Playlist" --volume off      # as they were
 ```
 
@@ -215,6 +216,16 @@ spotyt sound "My Playlist" --volume off      # as they were
 - Changing songs you already have converts them once more, which costs a little quality. `tags` never does
 - Songs are made louder only until their loudest moment reaches -1 dB, so some quiet ones stay a bit quieter than the others
 - Volume tags from other programs are never replaced or removed. Such songs are left alone
+
+**Talking in videos:** If YouTube has no official version of a song, you get it from a normal video or a lyrics video. Those can have talking
+or other parts without music. `--sponsorblock` cuts them out, for new songs and for ones you have. Off by default.
+
+- The users of [SponsorBlock](https://sponsor.ajay.app) mark these parts, so not every video has them. Official songs are never changed or looked up
+- YouTube isn't asked. SponsorBlock only gets the start of a code made from the video's ID
+- Nothing is cut if the song would be more than 5 seconds shorter than on Spotify, or if the video has another length than when it was marked
+- The MP3 without the changes is kept in `unedited/` as well, and `--no-sponsorblock` brings it back
+- Each song is looked up once. To look again: `--no-sponsorblock`, then `--sponsorblock`
+- Such a song may only have plain lyrics, because its length didn't fit. `spotyt lyrics --lyrics timed` looks for timed ones afterwards
 
 From Python: `Pipeline(sound=Sound(volume="file")).adjust_sound(playlist)`.
 
@@ -233,6 +244,60 @@ from spotyt import Pipeline, Tags
 
 pipeline = Pipeline(tags=Tags(clean_titles=False, artists="first", sort_names=("the", "los", "die")))
 ```
+
+### Names and folders
+
+All songs are in one folder and are called like their title. Songs with the same title get the artist added. `--file-names` changes that:
+
+```bash
+spotyt run "My Playlist" --file-names "{artist} - {title}"        # new songs
+spotyt rename "My Playlist" --file-names "{artist}/{title}" --preview   # songs you have: only show the new names
+spotyt rename "My Playlist" --file-names "{artist}/{title}"       # a folder for each artist
+spotyt rename "My Playlist"                                       # back to one folder
+```
+
+| Field | What it is |
+| --- | --- |
+| `{title}` | Has to be in the name of the file |
+| `{artist}`, `{artists}` | The first artist, or all of them |
+| `{albumartist}`, `{album}` | As in the tags, so the songs of an album stay together |
+| `{year}` | Of the album. If it isn't known, it is left out together with its brackets |
+| `{track}` | `07`, or `2-07` if the album has several discs |
+| `{genre}` | The first one |
+
+- Jellyfin needs a folder for each album: `"{albumartist}/{album} ({year})/{track} {title}"`
+- Put the pattern in quotes. Characters that files can't have, such as `?`, are left out
+- Lyrics files and the MP3s in `unedited/` move along. No file is ever replaced: if a name is taken, the song gets the artist or a number added
+- Songs are found again after renaming, also with another pattern, so nothing is downloaded twice
+
+From Python: `Pipeline(files=Files(names="{artist}/{title}")).rename(playlist)`.
+
+### Presets
+
+A preset is several options under one name, for a certain player:
+
+| Preset | What is different from the defaults |
+| --- | --- |
+| `jellyfin` | A folder for each album, and lyrics also in files next to the songs |
+| `mp3-player` | The volume is changed in the MP3s, because many small players can't use volume tags. Covers are at most 640 pixels wide |
+| `apple` | Plain lyrics, because Apple Music would show the times as text |
+
+```bash
+spotyt presets                                                    # what each one has
+spotyt run "My Playlist" --preset jellyfin                        # new songs
+spotyt run "My Playlist" --preset jellyfin --lyrics off           # what you type is used instead of the preset
+spotyt rename "My Playlist" --preset jellyfin --preview           # songs you have. Also update, covers, lyrics and sound
+spotyt presets --volume file --lyrics off --save-preset car       # your own. In other commands it is saved and used
+spotyt presets --delete car
+```
+
+- Without a preset you get the defaults: all songs in one folder, and their sound isn't changed
+- `spotyt status` shows the preset of a playlist and what is different from it. It isn't used by itself: if you leave it out later, you are asked first
+- There is only one copy of your songs. To switch, use the commands above with the other preset
+- `mp3-player` changes the sound of the MP3s. The ones without the change are kept in `unedited/`, see [Volume](#volume-silence-and-talking)
+- Your own presets are in `~/.spotyt/presets.json`
+
+From Python: `Pipeline(preset="jellyfin")`. Settings that you give as well are used instead: `Pipeline(preset="jellyfin", lyrics=Lyrics(lyrics="off"))`.
 
 ### Options
 
@@ -312,7 +377,9 @@ pipeline = Pipeline(
 | `--silence-over`* | 3 | How long it has to be for that |
 | `--silence-kept`* | 1 | How much of it stays |
 | `--silence-level`* | -60 | What is quieter than this counts as silence |
+| `--sponsorblock`* | off | Remove parts without music, such as talking at the start. Only from normal videos and lyrics videos, never from official songs. The users of SponsorBlock (sponsor.ajay.app) mark them, so not every video has them. Changes the MP3 |
 | `--keep-unedited` | on | If the sound of a song is changed, also keep the MP3 without the changes, in the folder unedited/. Without it, this can't be taken back |
+| `--file-names`* | {title} | What the MP3s are called, in quotes. A / makes folders. Possible: {title}, {artist} (the first one), {artists}, {albumartist}, {album}, {year}, {track} and {genre}. For one folder per album: {albumartist}/{album} ({year})/{track} {title} |
 <!-- end of options -->
 
 The options with a * change how the songs turn out, so `spotyt` remembers them for each playlist (in `out/.options`). If you use

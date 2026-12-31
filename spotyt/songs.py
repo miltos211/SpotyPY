@@ -33,6 +33,20 @@ def _added_by_hand(track):
     get_download_state(song)
     return song
 
+def is_normal_video(youtube):
+    """
+    If anyone could have uploaded it, so that there can be talking in it. Official songs only show their cover.
+    Earlier versions didn't save how it was found, but the pictures of normal videos are from another address
+    """
+    pictures = ((youtube or {}).get("snippet") or {}).get("thumbnails") or {}
+    from_video = any("ytimg.com" in str(picture.get("url")) for picture in pictures.values() if isinstance(picture, dict))
+    return from_video or ((youtube or {}).get("match") or {}).get("found_by") == "video"
+
+def normal_video(song):
+    """The ID of the video that was downloaded, if it is a normal one or a lyrics video. None for official songs"""
+    replacement = (song.get("download_state") or {}).get("replacement_video_id")
+    return replacement or ((song["youtube"].get("id") or {}).get("videoId") if is_normal_video(song.get("youtube")) else None)
+
 # These return what is wrong, or None
 
 def _check_song(song):

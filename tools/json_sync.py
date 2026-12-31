@@ -28,7 +28,8 @@ from typing import Dict
 
 # Use the downloader's own filename and file checks
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from spotyt.audio.files import assign_filenames, check_song_file, is_own_download, COMPLETE, DAMAGED, NO_COVER
+from spotyt.audio.filenames import assign_filenames
+from spotyt.audio.files import check_song_file, is_own_download, COMPLETE, DAMAGED, NO_COVER
 from spotyt.locks import locked
 from spotyt.store import get_download_state, load_tracks, save_tracks
 

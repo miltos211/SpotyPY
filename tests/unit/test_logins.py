@@ -84,11 +84,11 @@ def test_unreadable_old_login_is_only_a_warning(path, tmp_path, caplog):
 def test_logins_are_not_in_the_project():
     """Checked in the source, because the tests replace the paths"""
     text = (ROOT / "spotyt" / "config.py").read_text(encoding="utf-8")
-    assert text.count('= Path.home() / ".spotyt" /') == 2
+    assert text.count('= Path.home() / ".spotyt" /') == 3  # and the user's own presets
 
 
 def test_tests_never_use_the_real_logins():
-    for role in ("config", "spotify_auth", "youtube_auth"):
+    for role in ("config", "spotify_auth", "youtube_auth", "presets"):
         for name, value in vars(load(role)).items():
-            if name.endswith("_LOGIN") and isinstance(value, Path):
+            if name.endswith(("_LOGIN", "PRESETS_FILE")) and isinstance(value, Path):
                 assert Path.home() / ".spotyt" not in value.parents and ROOT not in value.parents, name

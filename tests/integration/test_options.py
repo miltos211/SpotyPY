@@ -53,7 +53,7 @@ def test_same_options_are_no_question(pipe, asked):  # noqa: F811
         "cover-quality": "2", "artists": "all", "artist-separator": "; ", "separate-artists": "on",
         "album-artist": "album", "clean-titles": "on", "version-labels": "on", "sort-names": "the,a,an", "earliest-year": "on", "original-album": "on", "totals": "on",
         "compilation": "on", "genres": "1", "release-type": "on", "date-added": "off", "lyrics": "best", "lyrics-place": "mp3", "lyrics-length-difference": "5",
-        "volume": "tags", "loudness": "-14", "max-peak": "-1", "trim-silence": "off", "silence-over": "3", "silence-kept": "1", "silence-level": "-60"}
+        "volume": "tags", "loudness": "-14", "max-peak": "-1", "trim-silence": "off", "silence-over": "3", "silence-kept": "1", "silence-level": "-60", "sponsorblock": "off", "file-names": "{title}"}
 
 
 def test_new_ones(pipe, asked, used):  # noqa: F811

@@ -74,7 +74,7 @@ class Sync:
     def _sync(self, playlist):
         new, listed = self._read_new(playlist)
         logger.info(f"{len(new)} new songs on Spotify, {len(playlist.songs)} in {playlist.enriched_file}")
-        with lasting_options(self, playlist, "search", "download", "tags", "covers", "lyrics", "sound"):  # asks before the search, not after it
+        with lasting_options(self, playlist, "search", "download", "tags", "covers", "lyrics", "sound", "files"):  # asks before the search, not after it
             if new:
                 self._add_songs(playlist, new, listed)
             return playlist, self.download(playlist)

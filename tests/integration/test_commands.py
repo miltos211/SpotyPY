@@ -44,9 +44,9 @@ def test_whole_pipeline(tmp_path, monkeypatch, web, ytdlp_command):
     pipe.push(playlist)
 
     entries = json.loads((tmp_path / "out" / f"{ID}-enriched.json").read_text(encoding="utf-8"))
-    files = load("songfiles")
-    assert files.assign_filenames(entries) == ["Hello", "Hello - Artist 2", "Ζορμπάς2"]
-    for name, item in zip(files.assign_filenames(entries), entries):
+    files, filenames = load("songfiles"), load("filenames")
+    assert filenames.assign_filenames(entries) == ["Hello", "Hello - Artist 2", "Ζορμπάς2"]
+    for name, item in zip(filenames.assign_filenames(entries), entries):
         assert files.check_song_file(f"songs/{ID}/{name}.mp3", item["spotify"]) == "complete"
     assert youtube.added == ["vid1", "vid2", "vid3"]
 

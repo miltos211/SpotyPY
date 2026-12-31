@@ -50,8 +50,8 @@ def sandbox(tmp_path, monkeypatch):
     monkeypatch.setattr(socket, "getaddrinfo", blocked)
     monkeypatch.setattr(modules.load("config"), "ENV_FILE", tmp_path / ".env")
     logins = {"SPOTIFY_LOGIN": tmp_path / "logins" / "spotify.json", "OLD_SPOTIFY_LOGIN": tmp_path / "old" / ".cache",
-              "YOUTUBE_LOGIN": tmp_path / "logins" / "youtube.json"}
-    for role in ("config", "spotify_auth", "youtube_auth"):
+              "YOUTUBE_LOGIN": tmp_path / "logins" / "youtube.json", "PRESETS_FILE": tmp_path / "logins" / "presets.json"}
+    for role in ("config", "spotify_auth", "youtube_auth", "presets"):
         for name, path in logins.items():
             if hasattr(modules.load(role), name):
                 monkeypatch.setattr(modules.load(role), name, path)

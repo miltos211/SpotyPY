@@ -189,11 +189,19 @@ def _song_key(entry):
 def _found_video(entry):
     return _video_id({"id": ((entry.get("youtube") or {}).get("id") or {}).get("videoId")})
 
+def _keep_places(entries, earlier):
+    """Where the MP3s are, so that they are found if new songs get other names now"""
+    paths = {_song_key(entry): get_download_state(entry).get("file_path") for entry in earlier}
+    for entry in entries:
+        if _song_key(entry) and paths.get(_song_key(entry)):
+            entry["download_state"]["file_path"] = paths[_song_key(entry)]
+
 def keep_earlier(entries, earlier):
     """
     Songs whose search failed get their earlier video and download state back. If the search found the same
     video as before, its replacement is still needed
     """
+    _keep_places(entries, earlier)
     known = {}
     for entry in earlier:
         if _song_key(entry) and _found_video(entry):

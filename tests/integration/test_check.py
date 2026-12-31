@@ -47,7 +47,7 @@ def test_lengths(pipe, plays, monkeypatch, seconds, length, most, result):  # no
     playlist, _ = pipe.run("jazz")
     monkeypatch.setattr(check, "MP3", lambda path: type("File", (), {"info": type("Info", (), {"length": length})}))
     plays.update({"Song": (seconds, "")})
-    assert list(names(check.check_songs(playlist.songs, str(playlist.songs_folder), 1, most))) == [result]
+    assert list(names(check.check_songs(playlist.songs, [str(playlist.songs_folder / "Song 1.mp3")], 1, most))) == [result]
 
 
 def test_reading_ffmpeg(tmp_path, monkeypatch):
@@ -63,7 +63,7 @@ def test_reading_ffmpeg(tmp_path, monkeypatch):
 def test_without_ffmpeg(monkeypatch):
     monkeypatch.setenv("PATH", "")
     with pytest.raises(errors.ToolMissing):
-        check.check_songs([], "songs")
+        check.check_songs([], [])
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
@@ -72,10 +72,10 @@ def test_real_files(tmp_path):
     path = tmp_path / "Song 1.mp3"
     subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=duration=20", "-q:a", "0", str(path)], check=True)
     assert tagger.tag_from_enriched(song, str(path))["status"] == 200
-    assert names(check.check_songs([song], str(tmp_path))) == {"fine": ["Song 1"]}
+    assert names(check.check_songs([song], [str(tmp_path / "Song 1.mp3")])) == {"fine": ["Song 1"]}
     data = path.read_bytes()
     path.write_bytes(data[:len(data) // 2])
-    assert names(check.check_songs([song], str(tmp_path))) == {"broken": ["Song 1"]}
+    assert names(check.check_songs([song], [str(tmp_path / "Song 1.mp3")])) == {"broken": ["Song 1"]}
 
 
 def test_command(run, plays):  # noqa: F811

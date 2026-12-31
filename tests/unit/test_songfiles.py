@@ -9,7 +9,7 @@ from mutagen.id3 import APIC, ID3, TIT2, TSRC, WOAR
 from tests.support.data import JPEG, entry, make_mp3, track
 from tests.support.modules import load
 
-songfiles = load("songfiles")
+songfiles, filenames = load("songfiles"), load("filenames")
 
 
 @pytest.mark.parametrize("raw, expected", [
@@ -21,11 +21,11 @@ songfiles = load("songfiles")
     ("Ελληνικά 日本語", "Ελληνικά 日本語"),
 ])
 def test_sanitize(raw, expected):
-    assert songfiles.sanitize_filename(raw) == expected
+    assert filenames.sanitize_filename(raw) == expected
 
 
 def names(*tracks):
-    return songfiles.assign_filenames([{"spotify": t} for t in tracks])
+    return filenames.assign_filenames([{"spotify": t} for t in tracks])
 
 
 def test_unique_titles_stay_plain():
@@ -54,7 +54,7 @@ def test_id_identifies_a_recording_without_isrc():
 
 
 def test_entries_with_missing_data():
-    assert songfiles.assign_filenames([{}, {"spotify": None}, {"spotify": {}}]) == [
+    assert filenames.assign_filenames([{}, {"spotify": None}, {"spotify": {}}]) == [
         "Unknown", "Unknown - Unknown", "Unknown - Unknown (2)"]
 
 
@@ -77,9 +77,9 @@ songs = st.lists(st.tuples(titles, titles, st.integers(1, 8)), max_size=25)
 def test_property_filenames(rows):
     """Any titles: names are safe, and two songs share a file only if they are one recording"""
     entries = [entry(n, name=title, artists=[artist]) for title, artist, n in rows]
-    result = songfiles.assign_filenames(entries)
+    result = filenames.assign_filenames(entries)
 
-    assert result == songfiles.assign_filenames(entries), "must be stable, or resume can't find files"
+    assert result == filenames.assign_filenames(entries), "must be stable, or resume can't find files"
     owner = {}
     for name, (_, _, recording) in zip(result, rows):
         assert name and name == name.strip() and len(name) <= 110

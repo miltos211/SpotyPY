@@ -153,7 +153,7 @@ class TestSpeed:
         return time.perf_counter() - start
 
     def test_naming(self, library_of_10000):
-        assert self.timed(lambda: load("songfiles").assign_filenames(library_of_10000)) < 2
+        assert self.timed(lambda: load("filenames").assign_filenames(library_of_10000)) < 2
 
     def test_saving(self, library_of_10000, tmp_path):
         """Runs after every download"""

@@ -12,7 +12,7 @@ from tests.support.data import JPEG, entry, make_mp3
 from tests.support.modules import ROOT, load
 
 pool, store = load("pool"), load("store")
-songfiles = load("songfiles")
+songfiles, filenames = load("songfiles"), load("filenames")
 
 pytestmark = [pytest.mark.usefixtures("web"), pytest.mark.slow]
 
@@ -53,7 +53,7 @@ class Run:
         return sorted(p.name for p in self.songs.iterdir())
 
     def check(self):
-        names = songfiles.assign_filenames(self.data, str(self.songs))
+        names = filenames.assign_filenames(self.data, str(self.songs))
         return [songfiles.check_song_file(str(self.songs / f"{n}.mp3"), e["spotify"]) for n, e in zip(names, self.data)]
 
 

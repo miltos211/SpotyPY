@@ -49,7 +49,7 @@ class TestUpdate:
                     artwork.embed_cover_art(str(path), old)
             web.pages.update({cover_url(size): web.Response(jpeg(1400 if size == "original" else size)) for size in online})
             steps = []
-            counts = artwork.replace_covers([data], str(tmp_path), on_progress=lambda *step: steps.append(step))
+            counts = artwork.replace_covers([data], [str(tmp_path / "Song 1.mp3")], on_progress=lambda *step: steps.append(step))
             result = next(name for name, count in counts.items() if count)
             assert steps == [(1, 1, data, result)] and sum(counts.values()) == 1
             return result, [load("images").image_width(c.data) for c in covers(path)] if path.exists() else None

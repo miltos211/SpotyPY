@@ -9,6 +9,7 @@ from spotyt.audio.loudness import SoundError
 from spotyt.audio.tagger import tag_from_enriched
 from spotyt.download.ytdlp import BLOCKED, TRY_LATER, find_lyrics_video, run_yt_dlp
 from spotyt.log import get_logger
+from spotyt.songs import is_normal_video
 from spotyt.store import (forget_unfair_failures, get_download_state, mark_existing_file, remember_replacement,
                           should_skip_problem_song, state_lock, update_download_state)
 
@@ -147,31 +148,35 @@ def _run_download(entry, video_id, options, shared_context):
     video_url = f"https://www.youtube.com/watch?v={video_id}"
     logger.debug(f"Video URL: {video_url} | Filename: {options['custom_filename']}")
     file_path = os.path.join(options["output_dir"], f"{options['custom_filename']}.mp3")
-    os.makedirs(options["output_dir"], exist_ok=True)
+    os.makedirs(os.path.dirname(file_path), exist_ok=True)
     with work_folder(options["output_dir"]) as folder:
-        audio_format = "best" if shared_context['sound'].settings.edits else "mp3"  # so that it is converted only once
-        result = run_yt_dlp(video_url=video_url, audio_format=audio_format, **{**options, "output_dir": folder})
+        audio_format = "best" if shared_context['sound'].edits(_normal_video(entry, video_id)) else "mp3"  # so that it is converted only once
+        result = run_yt_dlp(video_url=video_url, audio_format=audio_format, **{**options, "output_dir": folder, "custom_filename": os.path.basename(options["custom_filename"])})
         shared_context['report'].add(result)
         if result["status"] != 200:
             return result
         try:
-            path = _finish_song(entry, video_id, result["path"], folder, options['custom_filename'], shared_context)
+            path = _finish_song(entry, video_id, result["path"], file_path, options['custom_filename'], shared_context)
         except SoundError as e:
             return {"status": 500, "error": str(e)}
         if not publish(path, file_path, entry):
             return {"status": TRY_LATER, "error": f"Something else created {file_path}. It was kept"}
         return {**result, "path": file_path}
 
-def _finish_song(entry, video_id, downloaded, folder, name, shared_context):
-    """Changes the sound if that is wanted, and writes all tags except the cover. Returns the MP3. Raises SoundError"""
-    song = shared_context['sound'].from_video(downloaded, folder, name)
+def _normal_video(entry, video_id):
+    """The ID if it is a normal video or a lyrics video, None for official songs"""
+    return video_id if video_id != get_video_id(entry) or is_normal_video(entry["youtube"]) else None
+
+def _finish_song(entry, video_id, downloaded, target, name, shared_context):
+    """target: where it will be. Changes the sound if that is wanted, and writes all tags except the cover. Returns the MP3. Raises SoundError"""
+    song = shared_context['sound'].from_video(downloaded, os.path.dirname(downloaded), os.path.basename(name), entry, _normal_video(entry, video_id))
     for path in filter(None, (song.path, song.unedited)):
         if not is_playable(path):
             raise SoundError("The downloaded file has no sound")
         tag_from_enriched(shared_context['songs'][name], path, **shared_context['tagging'])
         if video_id != get_video_id(entry):
             note_replacement(path, get_video_id(entry), video_id)
-    shared_context['sound'].finish(song)
+    shared_context['sound'].finish(song, target)
     return song.path
 
 def _try_lyrics_video(song_data, options):

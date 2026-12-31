@@ -6,7 +6,7 @@ from threading import Event
 from mutagen.id3 import ID3, TXXX, WOAR, Frames
 from mutagen.mp3 import MP3
 
-from spotyt.audio.files import COMPLETE, NO_COVER, assign_filenames, check_entry_file, edit_copy, save_tags
+from spotyt.audio.files import COMPLETE, NO_COVER, check_entry_file, edit_copy, save_tags
 from spotyt.audio.recover import COVER, add_cover_change, load_old, new_pictures, save_old
 from spotyt.audio.tags import OUR_TAGS, song_frames
 from spotyt.log import get_logger
@@ -95,22 +95,21 @@ def write_changes(path, new, pictures=None):
         logger.debug("Exception details:", exc_info=True)
         return {"status": 400, "error": f"{type(e).__name__}: {e}"}
 
-def for_each_file(work, songs, folder, threads, on_progress, more_results=()):
+def for_each_file(work, songs, paths, threads, on_progress, more_results=()):
     """
-    work(song, path) returns (result, changes). more_results: those that aren't below. Songs sharing a file are handled once.
+    paths: the MP3 of each song. work(song, path) returns (result, changes). more_results: those that aren't below. Songs sharing a file are handled once.
     Returns {result: how many}
     """
     counts, stop = {"changed": 0, "same": 0, "failed": 0, "missing": 0, **dict.fromkeys(more_results, 0)}, Event()
-    files = {name: song for name, song in reversed(list(zip(assign_filenames(songs, folder), songs)))}
+    files = {path: song for path, song in reversed(list(zip(paths, songs)))}
 
-    def one(name, song):
-        path = os.path.join(folder, f"{name}.mp3")
+    def one(path, song):
         if stop.is_set():
             return "missing", {}
         return work(song, path) if check_entry_file(path, song) in (COMPLETE, NO_COVER) else ("missing", {})
 
     with worker_pool(threads or 1, on_stop=stop.set) as executor:
-        futures = {executor.submit(one, name, song): song for name, song in reversed(files.items())}
+        futures = {executor.submit(one, path, song): song for path, song in reversed(files.items())}
         for done, future in enumerate(as_finished(futures), 1):
             result, changes = future.result()
             counts[result] += 1
@@ -126,17 +125,17 @@ def _write(song, path, changes, before_change, covers):
         return "failed"
     if pictures is None:
         changes.pop(COVER, None)
-        before_change(path, changes)
+        before_change(song, path, changes)
     else:
-        before_change(path, changes, save_old(path, pictures))
+        before_change(song, path, changes, save_old(path, pictures))
     result = write_changes(path, {name: after for name, (_, after) in changes.items() if name != COVER}, pictures)
     if result["status"] != 200:
         logger.error(f"{os.path.basename(path)}: {result['error']}")
     return "changed" if result["status"] == 200 else "failed"
 
-def retag_songs(songs, folder, settings=Tags(), years=None, earlier=(), covers=None, threads=1, before_change=None, on_progress=None):
+def retag_songs(songs, paths, settings=Tags(), years=None, earlier=(), covers=None, threads=1, before_change=None, on_progress=None):
     """
-    before_change(path, changes, old cover) is called before a song is changed, see find_changes(). None: only look, change nothing.
+    paths: the MP3 of each song. before_change(song, path, changes, old cover) is called before a song is changed, see find_changes(). None: only look, change nothing.
     The old cover is left out if it stays, see audio/recover.py. covers: a CoverFinder for songs that get another album, or None
     on_progress(done, total, song, result, changes) is called after each song. result: one of the words below.
     Returns how many: {"changed", "same", "failed", "missing"}. missing: not downloaded
@@ -151,7 +150,7 @@ def retag_songs(songs, folder, settings=Tags(), years=None, earlier=(), covers=N
             return "changed" if changes else "same", changes
         result = _write(song, path, changes, before_change, covers)
         return result, changes if result == "changed" else {}
-    return for_each_file(work, songs, folder, threads, on_progress)
+    return for_each_file(work, songs, paths, threads, on_progress)
 
 def _take_back(path, changes, saved):
     """Returns (result, the changes that were undone). Tags that were changed again since then stay as they are"""
@@ -169,9 +168,9 @@ def _take_back(path, changes, saved):
         return "failed", {}
     return "changed", {name: changes[name] for name in [*old, *[COVER] * (pictures is not None)]}
 
-def undo_songs(songs, folder, changes, old_cover, threads=1, on_progress=None):
-    """changes: {file name: its changes}, and old_cover(path): what before_change got. on_progress and the result are those of retag_songs()"""
+def undo_songs(songs, paths, changes_of, old_cover, threads=1, on_progress=None):
+    """changes_of(song, path) and old_cover(song, path): what before_change got, or None. on_progress and the result are those of retag_songs()"""
     def work(song, path):
-        noted = changes.get(os.path.basename(path))
-        return _take_back(path, noted, old_cover(path)) if noted else ("same", {})
-    return for_each_file(work, songs, folder, threads, on_progress)
+        noted = changes_of(song, path)
+        return _take_back(path, noted, old_cover(song, path)) if noted else ("same", {})
+    return for_each_file(work, songs, paths, threads, on_progress)

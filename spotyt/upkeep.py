@@ -1,4 +1,4 @@
-"""Looking after songs that are already there: checking, bigger covers, lyrics, the volume, more details, other tags."""
+"""Looking after songs that are already there: checking, bigger covers, lyrics, the volume, more details, other tags and names."""
 import os
 from contextlib import nullcontext
 from dataclasses import replace
@@ -7,10 +7,11 @@ from functools import partial
 from spotyt.audio.artwork import replace_covers
 from spotyt.audio.check import check_songs
 from spotyt.audio.covers import SPOTIFY
-from spotyt.audio.files import assign_filenames
+from spotyt.audio.filenames import USUAL, assign_filenames, new_filenames
 from spotyt.audio.lrclib import LyricsFinder
 from spotyt.audio.lyrics import LyricsWriter, add_lyrics
 from spotyt.audio.originals import with_original_albums
+from spotyt.audio.rename import preview_names, rename_songs
 from spotyt.audio.retag import retag_songs, undo_songs
 from spotyt.audio.sound import SoundEditor, adjust_sound
 from spotyt.audio.versions import earliest_years
@@ -20,10 +21,11 @@ from spotyt.locks import locked
 from spotyt.log import get_logger
 from spotyt.names import LIKED_SONGS, is_for_liked_songs
 from spotyt.remembered import earlier_settings, lasting_options, options_for_update, remembered_options, restore_options
+from spotyt.settings import Files
 from spotyt.spotify.details import add_details, copy_details, lacking_details
 from spotyt.spotify.tracks import get_liked_songs, get_playlist_tracks
 from spotyt.store import save_tracks
-from spotyt.undo import UndoLog, forget_update, last_update, old_cover
+from spotyt.undo import UndoLog, changes_of, forget_update, last_update, old_cover
 
 logger = get_logger("pipeline")
 
@@ -36,7 +38,7 @@ class Upkeep:
         Only looks, changes nothing. See check_songs() in audio/check.py for on_progress and the result
         """
         most = self.search_settings.max_length_difference
-        return check_songs(playlist.songs, str(playlist.songs_folder), self.threads, most, on_progress)
+        return check_songs(playlist.songs, self._paths(playlist), self.threads, most, on_progress)
 
     def update(self, playlist, preview=False, on_progress=None):
         """
@@ -53,7 +55,7 @@ class Upkeep:
             how = {"settings": self.tag_settings, "years": years, "earlier": earlier, "threads": self.threads, "on_progress": on_progress,
                    "covers": self.covers.changed(sources=(SPOTIFY,)) if SPOTIFY in self.covers.sources else None}
             with nullcontext() if preview else self._changing_songs(playlist), UndoLog(playlist, remembered) as log:
-                return retag_songs(self._with_albums(playlist), str(playlist.songs_folder), before_change=None if preview else log.note, **how)
+                return retag_songs(self._with_albums(playlist), self._paths(playlist), before_change=None if preview else log.note, **how)
 
     def undo_update(self, playlist, on_progress=None):
         """
@@ -66,7 +68,7 @@ class Upkeep:
             if not last:
                 raise SpotytError(f"There is no update of {playlist.name} to take back")
             file, options, changes = last
-            counts = undo_songs(playlist.songs, str(playlist.songs_folder), changes, partial(old_cover, file), self.threads, on_progress)
+            counts = undo_songs(playlist.songs, self._paths(playlist), partial(changes_of, changes), partial(old_cover, file), self.threads, on_progress)
             if not counts["failed"]:  # otherwise it can be tried again
                 restore_options(playlist, options, "tags")
                 forget_update(file)
@@ -79,7 +81,7 @@ class Upkeep:
         on_progress(done, total, song, result) and the counts: {"updated", "kept", "failed", "missing"}, see audio/artwork.py
         """
         with lasting_options(self, playlist, "covers", ask=False), self._changing_songs(playlist):
-            return replace_covers(self._with_albums(playlist), str(playlist.songs_folder), self.covers, on_progress)
+            return replace_covers(self._with_albums(playlist), self._paths(playlist), self.covers, on_progress)
 
     def add_lyrics(self, playlist, again=False, on_progress=None):
         """
@@ -88,8 +90,7 @@ class Upkeep:
         again: also asks for songs that had none last time. on_progress and the counts: see add_lyrics() in audio/lyrics.py
         """
         self._check_searched(playlist)
-        folder, songs = str(playlist.songs_folder), playlist.songs
-        paths = [os.path.join(folder, f"{name}.mp3") for name in assign_filenames(songs, folder)]
+        songs, paths = playlist.songs, self._paths(playlist)
         with self._working_on(playlist), lasting_options(self, playlist, "lyrics", ask=False), self._changing_songs(playlist):
             writer = LyricsWriter(LyricsFinder(self.lyrics_settings), again)
             return add_lyrics(songs, paths, writer, on_progress, partial(save_tracks, songs, str(playlist.enriched_file)))
@@ -102,10 +103,41 @@ class Upkeep:
         """
         self._check_searched(playlist)
         with options_for_update(self, playlist, "sound", preview), nullcontext() if preview else self._changing_songs(playlist):
-            return adjust_sound(playlist.songs, str(playlist.songs_folder), self._sound_editor(playlist), self.threads, preview, on_progress)
+            return adjust_sound(playlist.songs, self._paths(playlist), self._sound_editor(playlist), self.threads, preview, on_progress)
 
     def _sound_editor(self, playlist):
-        return SoundEditor(self.sound_settings, self.download_settings.quality, playlist.unedited_folder)
+        return SoundEditor(self.sound_settings, self.download_settings.quality, playlist.songs_folder, playlist.unedited_folder)
+
+    def rename(self, playlist, preview=False, on_progress=None):
+        """
+        Gives songs that are already downloaded the names and folders that new ones get, see Files in settings.py. Lyrics next to them and
+        the unedited MP3s move as well. Never replaces a file. With Files() they are all in one folder again.
+        preview: only look, change nothing. on_progress and the counts: see rename_songs() in audio/rename.py. on_other_options is asked first
+        """
+        self._check_searched(playlist)
+        with options_for_update(self, playlist, "files", preview), nullcontext() if preview else self._working_on(playlist), \
+                nullcontext() if preview else self._changing_songs(playlist):
+            folder, songs, names = str(playlist.songs_folder), playlist.songs, self._names(playlist)
+            new = new_filenames(self._with_albums(playlist), names, folder, self.file_settings.names)
+            if preview:
+                return preview_names(songs, names, new, on_progress)
+            return rename_songs(songs, names, new, folder, playlist.unedited_folder, partial(save_tracks, songs, str(playlist.enriched_file)), on_progress)
+
+    def _patterns(self, playlist):
+        """The names songs can have: as they are wanted now, as they were the last time, and as they usually are"""
+        known = remembered_options(playlist).get("file-names")
+        try:
+            known = Files(known or USUAL).names
+        except ValueError:  # changed by hand
+            known = USUAL
+        return tuple(dict.fromkeys((self.file_settings.names, known, USUAL)))
+
+    def _names(self, playlist):
+        return assign_filenames(playlist.songs, str(playlist.songs_folder), self._patterns(playlist))
+
+    def _paths(self, playlist):
+        """The MP3 of each song"""
+        return [os.path.join(playlist.songs_folder, f"{name}.mp3") for name in self._names(playlist)]
 
     def add_details(self, playlist):
         """
@@ -130,8 +162,7 @@ class Upkeep:
         return lacking_details([song.get("spotify", song) for song in playlist.songs])
 
     def _with_albums(self, playlist):
-        folder = str(playlist.songs_folder)
-        return with_original_albums(playlist.songs, assign_filenames(playlist.songs, folder), folder, self.tag_settings.original_album)
+        return with_original_albums(playlist.songs, self._names(playlist), str(playlist.songs_folder), self.tag_settings.original_album)
 
     def _changing_songs(self, playlist):
         """Keeps other runs away from the MP3s"""

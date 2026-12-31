@@ -92,8 +92,8 @@ def test_new_and_earlier_songs(web, tmp_path):
     tagger.tag_from_enriched(song, str(path))
     artwork.embed_cover_art(str(path), noise(700))
     web.requested.clear()
-    assert artwork.replace_covers([song], str(path.parent), CoverFinder())["kept"] == 1
+    assert artwork.replace_covers([song], [str(path)], CoverFinder())["kept"] == 1
     small = CoverFinder(max_kb=100)
-    assert artwork.replace_covers([song], str(path.parent), small)["updated"] == 1 and web.requested == []
+    assert artwork.replace_covers([song], [str(path)], small)["updated"] == 1 and web.requested == []
     cover, = ID3(path).getall("APIC")
     assert len(cover.data) <= 100_000 and cover.mime == "image/jpeg" and "TIT2" in ID3(path)

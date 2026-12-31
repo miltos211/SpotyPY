@@ -5,7 +5,8 @@ from dataclasses import dataclass, replace
 from spotyt.errors import FileError, SpotytError
 from spotyt.locks import locked
 from spotyt.log import get_logger
-from spotyt.options import GROUPS, Option, as_text, options_of
+from spotyt.options import GROUPS, OPTIONS, Option, as_text, options_of
+from spotyt.presets import preset_texts
 from spotyt.recognize import file_key
 from spotyt.store import load_tracks, save_tracks
 
@@ -13,6 +14,8 @@ logger = get_logger("options")
 
 # What Pipeline's on_other_options can answer
 NEW, SAME, STOP = "new", "same", "stop"
+
+PRESET = "preset"  # where its name is, between the options
 
 @dataclass(frozen=True)
 class Change:
@@ -39,20 +42,42 @@ def remembered_options(playlist):
     """{name: text} of the options its songs were made with. Empty if it is unknown"""
     return _read_all(_file(playlist)).get(file_key(playlist.enriched_file.name), {})
 
-def _remember(playlist, values):
+def _preset_texts(name):
+    """Nothing if it was deleted or can't be read"""
+    try:
+        return preset_texts(name) if name else {}
+    except (ValueError, FileError):
+        return {}
+
+def differs_from_preset(playlist, usual):
+    """{option: text} of what its songs were made with, if it is neither from its preset nor usual. usual: {option: text}"""
+    known = remembered_options(playlist)
+    expected = usual | _preset_texts(known.get(PRESET))
+    return {option.name: known[option.name] for option in OPTIONS if option.name in known and known[option.name] != expected[option.name]}
+
+def _with_preset(known, preset):
+    """known: with the new options. Without a preset the earlier one stays, as long as anything of it is still used"""
+    earlier = _preset_texts(known.get(PRESET))
+    if preset:
+        return known | {PRESET: preset}
+    if earlier and not any(known.get(name) == text for name, text in earlier.items()):
+        return {name: text for name, text in known.items() if name != PRESET}
+    return known
+
+def _remember(playlist, values, preset):
     path = _file(playlist)
     with locked(path, wait=10):
         everything = _read_all(path)
-        known = everything.setdefault(file_key(playlist.enriched_file.name), {})
-        if any(known.get(name) != value for name, value in values.items()):
-            known.update(values)
-            save_tracks(everything, str(path))
+        key = file_key(playlist.enriched_file.name)
+        known = _with_preset(everything.get(key, {}) | values, preset)
+        if known != everything.get(key):
+            save_tracks({**everything, key: known}, str(path))
 
 def _values(settings, options):
     return {option.name: as_text(option, getattr(settings[option.group], option.field)) for option in options}
 
 def _has_songs(playlist):
-    return any(not file.name.startswith(".") for file in playlist.songs_folder.glob("*.mp3"))
+    return any(not file.name.startswith(".") for file in playlist.songs_folder.rglob("*.mp3"))
 
 def _changes(playlist, settings, options):
     """What isn't remembered was as usual, or as it was before there was an option: there was nothing to choose in the command"""
@@ -62,7 +87,8 @@ def _changes(playlist, settings, options):
     return [Change(option, before[option.name], now[option.name]) for option in options if before[option.name] != now[option.name]]
 
 def _go_back(pipeline, changes):
-    """Gives the pipeline the values from before the changes"""
+    """Gives the pipeline the values from before the changes. Its preset isn't used then"""
+    pipeline.preset = None
     for group in {change.option.group for change in changes}:
         settings = getattr(pipeline, GROUPS[group])
         setattr(pipeline, GROUPS[group], _with(settings, {change.option: change.before for change in changes if change.option.group == group}))
@@ -70,7 +96,7 @@ def _go_back(pipeline, changes):
 def _with(settings, texts):
     """texts: {Option: its value as it is written in the command}"""
     try:
-        values = {option.field: option.read(text) if option.read else text == "on" for option, text in texts.items()}
+        values = {option.field: option.from_text(text) for option, text in texts.items()}
         return settings.changed(**values) if hasattr(settings, "changed") else replace(settings, **values)
     except ValueError as e:
         raise SpotytError(f"The options used before don't work anymore: {e}") from e
@@ -102,15 +128,17 @@ def lasting_options(pipeline, playlist, *groups, ask=True):
     ask: False if all songs get the new ones anyway
     """
     options, before = options_of(*groups, lasting=True), {group: getattr(pipeline, GROUPS[group]) for group in groups}
+    preset = pipeline.preset
     changes = _changes(playlist, before, options) if ask and _has_songs(playlist) else []
     answer = _decide(pipeline, playlist, changes) if changes else NEW
     try:
         if answer == SAME:
             _go_back(pipeline, changes)
         elif playlist.songs or _has_songs(playlist):  # otherwise nothing was exported yet
-            _remember(playlist, _values(before, options))
+            _remember(playlist, _values(before, options), pipeline.preset)
         yield
     finally:
+        pipeline.preset = preset
         for group, settings in before.items():
             setattr(pipeline, GROUPS[group], settings)
 
@@ -120,7 +148,7 @@ def options_for_update(pipeline, playlist, group, preview=False):
     Like lasting_options(), if the songs that are there get the new options too: they are remembered once that is done.
     preview: remembers nothing
     """
-    options, mine = options_of(group, lasting=True), getattr(pipeline, GROUPS[group])
+    options, mine, preset = options_of(group, lasting=True), getattr(pipeline, GROUPS[group]), pipeline.preset
     changes = _changes(playlist, {group: mine}, options) if pipeline.on_other_options and _has_songs(playlist) else []
     same = bool(changes) and _decide(pipeline, playlist, changes) == SAME
     try:
@@ -128,8 +156,9 @@ def options_for_update(pipeline, playlist, group, preview=False):
             _go_back(pipeline, changes)
         yield
         if not same and not preview:
-            _remember(playlist, _values({group: mine}, options))
+            _remember(playlist, _values({group: mine}, options), pipeline.preset)
     finally:
+        pipeline.preset = preset
         setattr(pipeline, GROUPS[group], mine)
 
 def _decide(pipeline, playlist, changes):

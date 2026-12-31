@@ -183,7 +183,7 @@ def test_unusual_characters_survive(tmp_path):
     playlist = load("models").Playlist("jazz", tmp_path)
     changes = {"TIT2": [["a\u2028b\x85"], ["Ω\n"]]}
     with undo.UndoLog(playlist, {}) as log:
-        log.note("/songs/x\u2028.mp3", changes)
+        log.note({}, "/songs/x\u2028.mp3", changes)
     assert undo.last_update(playlist)[2] == {"x\u2028.mp3": changes}
 
 

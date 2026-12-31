@@ -2,6 +2,7 @@
 import os
 import re
 
+from spotyt.audio.filenames import assign_filenames
 from spotyt.audio.files import COMPLETE, NO_COVER, check_entry_file
 from spotyt.audio.tags import VARIOUS_ARTISTS
 from spotyt.audio.versions import release_year, same_songs
@@ -87,3 +88,10 @@ def with_original_albums(songs, filenames, folder, use=True, is_usable=lambda so
 def with_album_of(song, album):
     """The song as it was tagged. album: the one in its MP3"""
     return next((other for other in song.get("albums", []) if other["spotify"].get("album") == album), song)
+
+def names_by_album(songs, folder, patterns, use=True, is_usable=lambda song: True):
+    """Like assign_filenames(), but if the names have the album, it is the one that is written into the tags. The others: see with_original_albums()"""
+    names = assign_filenames(songs, folder, patterns)
+    if "{album" not in patterns[0]:
+        return names
+    return assign_filenames(with_original_albums(songs, names, folder, use, is_usable), folder, patterns)

@@ -7,9 +7,10 @@ import sys
 from spotyt.cli.common import (describe_error, show_check, show_checked_song, show_cover, show_covers, show_details, show_downloads,
                                show_lyrics, show_new_songs, show_playlists, show_push, show_song_lyrics)
 from spotyt.cli.menu import run_menu
-from spotyt.cli.options import add_answers, add_options, check_options, show_options, show_unusual_options
+from spotyt.cli.options import (add_answers, add_options, add_presets, check_options, show_options, show_presets, show_unusual_options,
+                                use_preset)
 from spotyt.cli.sound import run_sound
-from spotyt.cli.update import run_update
+from spotyt.cli.update import run_rename, run_update
 from spotyt.config import DEFAULT_THREADS, MAX_THREADS
 from spotyt.log import get_logger, setup_logging
 from spotyt.pipeline import Pipeline
@@ -28,6 +29,8 @@ Examples:
   spotyt status "My Playlist"          # What its files are called, and if there is an earlier run
   spotyt check "My Playlist"           # Look for broken songs, and for songs with the wrong length
   spotyt update "My Playlist" --preview  # What today's tags would change in songs you already have
+  spotyt run "My Playlist" --preset jellyfin   # Several options at once, for a certain player
+  spotyt presets                       # Which ones there are, and how to make your own
   spotyt options                       # Everything you can change, with explanations
 
 One step at a time: export, search, download, push.
@@ -48,8 +51,12 @@ def positive(text):
     return int(text)
 
 def options_parser(group):
+    return parser_with(add_options, group)
+
+def parser_with(add, *values):
+    """To be used as a part of several commands"""
     parser = argparse.ArgumentParser(add_help=False)
-    add_options(parser, group)
+    add(parser, *values)
     return parser
 
 def add_update_kinds(update):
@@ -66,6 +73,13 @@ def add_sound(command):
     add_options(command, "download", only=["quality"])
     command.add_argument("--preview", action="store_true", help="Only measure the songs and show what would change")
 
+def add_rename(command):
+    add_playlist(command, liked_songs=True)
+    command.add_argument("--preview", action="store_true", help="Only show the new names")
+
+def add_delete(command):
+    command.add_argument("--delete", metavar="NAME", help="Delete one of your own first")
+
 def build_parser():
     shared = argparse.ArgumentParser(add_help=False)
     shared.add_argument("-q", "--quiet", action="store_true", help="Only show warnings and errors")
@@ -74,11 +88,10 @@ def build_parser():
     threads = argparse.ArgumentParser(add_help=False)
     threads.add_argument("-t", "--threads", type=int, choices=range(MAX_THREADS + 1), default=DEFAULT_THREADS, metavar="N",
                          help=f"Songs handled at the same time, 0-{MAX_THREADS}. 0 means one by one (default: {DEFAULT_THREADS})")
-    exporting, searching, downloading, tagging, covers, lyrics, sound = map(
-        options_parser, ("export", "search", "download", "tags", "covers", "lyrics", "sound"))
-    answers = argparse.ArgumentParser(add_help=False)
-    add_answers(answers)
-    everything = [threads, searching, downloading, tagging, covers, lyrics, sound]
+    exporting, searching, downloading, tagging, covers, lyrics, sound, names = map(
+        options_parser, ("export", "search", "download", "tags", "covers", "lyrics", "sound", "files"))
+    answers, presets = parser_with(add_answers), parser_with(add_presets)
+    everything = [threads, presets, searching, downloading, tagging, covers, lyrics, sound, names]
 
     parser = argparse.ArgumentParser(prog="spotyt", description="Move Spotify playlists to YouTube", epilog=EXAMPLES,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -91,19 +104,20 @@ def build_parser():
 
     add("menu", open_menu, "Ask what to do. Also opens without a command", exporting, *everything)
     add("list", list_playlists, "Show your playlists")
-    add_playlist(add("export", export_songs, "Save the songs of a playlist", exporting), liked_songs=True, limit=True)
-    search = add("search", find_videos, "Find the YouTube videos of an exported playlist", threads, searching, answers)
+    add_playlist(add("export", export_songs, "Save the songs of a playlist", exporting, presets), liked_songs=True, limit=True)
+    search = add("search", find_videos, "Find the YouTube videos of an exported playlist", threads, searching, presets, answers)
     add_playlist(search, liked_songs=True)
     search.add_argument("--missing", action="store_true", help="Only songs without a video. Everything else stays as it is")
     add_playlist(add("download", download_songs, "Download the songs of a searched playlist", *everything, answers))
-    add_playlist(add("covers", improve_covers, "Give downloaded songs a bigger cover, if there is one, and convert covers that players can't show", covers),
+    add_playlist(add("covers", improve_covers, "Give downloaded songs a bigger cover, if there is one, and convert covers that players can't show", covers, presets),
                  liked_songs=True)
-    add_again(add("lyrics", add_words, "Give downloaded songs lyrics from lrclib.net. Lyrics that are there stay", lyrics))
-    add_sound(add("sound", change_sound, "Make downloaded songs equally loud, or remove silence at their end", threads, sound, answers))
+    add_again(add("lyrics", add_words, "Give downloaded songs lyrics from lrclib.net. Lyrics that are there stay", lyrics, presets))
+    add_sound(add("sound", change_sound, "Make downloaded songs equally loud, or remove silence at their end", threads, sound, presets, answers))
+    add_rename(add("rename", rename_files, "Give downloaded songs other names or folders. Lyrics files and unedited MP3s move with them", names, presets, answers))
     details = add("details", complete_details, "Add album artists, genres, totals and so on to a playlist that was exported by an earlier version")
     add_playlist(details, liked_songs=True)
     add_options(details, "export", only=["export-tries", "details-pause"])
-    update = add("update", update_songs, "Give downloaded songs the tags that new ones get. The music stays as it is", threads, tagging, answers)
+    update = add("update", update_songs, "Give downloaded songs the tags that new ones get. The music stays as it is", threads, tagging, presets, answers)
     add_playlist(update, liked_songs=True)
     add_update_kinds(update)
     check = add("check", check_files, "Look for broken songs, and for songs with the wrong length. Only looks, changes nothing", threads)
@@ -121,6 +135,7 @@ def build_parser():
     add_playlist(sync, liked_songs=True)
     sync.add_argument("--preview", action="store_true", help="Only list the new songs")
     add_playlist(add("status", show_status, "Show the name of the files, and if there is an earlier run"), liked_songs=True)
+    add_delete(add("presets", explain_presets, "Show the presets: several options under one name, for a certain player", exporting, *everything))
     explain = add("options", explain_options, "Explain everything you can change, and show what a playlist was made with")
     explain.add_argument("playlist", nargs="?", help="Like in the other commands")
     explain.add_argument("--liked-songs", action="store_true", help="Your liked songs instead of a playlist")
@@ -184,6 +199,10 @@ def change_sound(pipeline, args):
     playlist = _earlier_songs(pipeline, args)
     return bool(playlist) and run_sound(pipeline, playlist, args)
 
+def rename_files(pipeline, args):
+    playlist = _earlier_songs(pipeline, args)
+    return bool(playlist) and run_rename(pipeline, playlist, args)
+
 def complete_details(pipeline, args):
     playlist = _earlier_songs(pipeline, args)
     return bool(playlist) and show_details(pipeline.add_details(playlist))
@@ -231,6 +250,9 @@ def explain_options(pipeline, args):
         return False
     return show_options(playlist)
 
+def explain_presets(pipeline, args):
+    return show_presets(args.delete)
+
 def main():
     parser = build_parser()
     args = parser.parse_args(sys.argv[1:] or ["menu"])
@@ -241,7 +263,7 @@ def main():
     # Finds the yt-dlp installed with this command, if there is no other one
     os.environ["PATH"] += os.pathsep + os.path.dirname(sys.executable)
     try:
-        pipeline = Pipeline(args.output_dir, getattr(args, "threads", DEFAULT_THREADS), **options)
+        pipeline = Pipeline(args.output_dir, getattr(args, "threads", DEFAULT_THREADS), preset=use_preset(args), **options)
         success = args.action(pipeline, args)
     except KeyboardInterrupt:
         logger.warning("Stopped. Downloaded songs are kept")

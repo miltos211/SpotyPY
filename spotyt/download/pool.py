@@ -5,10 +5,11 @@ from collections import Counter
 from functools import partial
 
 from spotyt.audio.covers import CoverFinder
-from spotyt.audio.files import assign_filenames, remove_leftovers
+from spotyt.audio.filenames import USUAL
+from spotyt.audio.files import remove_leftovers
 from spotyt.audio.lrclib import LyricsFinder
 from spotyt.audio.lyrics import FAILED, LyricsWriter
-from spotyt.audio.originals import find_duplicates, with_original_albums
+from spotyt.audio.originals import find_duplicates, names_by_album, with_original_albums
 from spotyt.audio.sound import SoundEditor
 from spotyt.audio.versions import earliest_years
 from spotyt.config import DEFAULT_THREADS
@@ -23,13 +24,14 @@ from spotyt.threads import as_finished, worker_pool
 
 logger = get_logger("download")
 
-def create_shared_context(entries, output_dir=None, settings=Download(), tags=Tags(), lyrics=None, sound=None):
-    """State shared by all download workers"""
+def create_shared_context(entries, output_dir=None, settings=Download(), tags=Tags(), lyrics=None, sound=None,
+                          patterns=(USUAL,)):
+    """State shared by all download workers. patterns: for the names of the files, see assign_filenames()"""
     if output_dir:
         remove_leftovers(output_dir)
-    sound = sound or SoundEditor(Sound(volume="off"), settings.quality, None)
+    sound = sound or SoundEditor(Sound(volume="off"), settings.quality, None, None)
     sound.warn()
-    filenames = assign_filenames(entries, output_dir)
+    filenames = names_by_album(entries, output_dir, patterns, tags.original_album, _can_download)
     for entry in entries:
         get_download_state(entry)
     cancelled = threading.Event()
@@ -57,9 +59,9 @@ def _can_download(entry):
     return bool(get_video_id(entry)) and not should_skip_problem_song(get_download_state(entry))
 
 def download_threaded(entries, output_dir, max_workers=DEFAULT_THREADS, json_path=None, on_progress=None, covers=None,
-                      settings=Download(), tags=Tags(), lyrics=None, sound=None):
-    """Download several songs at the same time. tags: how they are tagged. lyrics: a Lyrics, sound: a SoundEditor, or None for none. See _finish_all() for on_progress, covers and the result"""
-    shared_context = create_shared_context(entries, output_dir, settings, tags, lyrics, sound)
+                      settings=Download(), tags=Tags(), lyrics=None, sound=None, patterns=(USUAL,)):
+    """Download several songs at the same time. tags: how they are tagged. lyrics: a Lyrics, sound: a SoundEditor, or None for none. patterns: see assign_filenames(). See _finish_all() for on_progress, covers and the result"""
+    shared_context = create_shared_context(entries, output_dir, settings, tags, lyrics, sound, patterns)
     _log_songs(entries)
     total = len(entries)
 
@@ -82,9 +84,9 @@ def download_threaded(entries, output_dir, max_workers=DEFAULT_THREADS, json_pat
         shared_context['report'].log(shared_context['pace'].paused_seconds())
 
 def download_sequential(entries, output_dir, json_path=None, on_progress=None, covers=None, settings=Download(), tags=Tags(),
-                        lyrics=None, sound=None):
+                        lyrics=None, sound=None, patterns=(USUAL,)):
     """Download the songs one by one. See _finish_all() for on_progress, covers and the result"""
-    shared_context = create_shared_context(entries, output_dir, settings, tags, lyrics, sound)
+    shared_context = create_shared_context(entries, output_dir, settings, tags, lyrics, sound, patterns)
     _log_songs(entries)
     total = len(entries)
     logger.info(f"Downloading {total} tracks sequentially...")
