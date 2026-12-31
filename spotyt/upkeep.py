@@ -1,0 +1,104 @@
+"""Looking after songs that are already there: checking, bigger covers, more details, other tags."""
+from contextlib import nullcontext
+from dataclasses import replace
+
+from spotyt.audio.artwork import replace_covers
+from spotyt.audio.check import check_songs
+from spotyt.audio.retag import retag_songs, undo_songs
+from spotyt.audio.versions import earliest_years
+from spotyt.earlier import read_export
+from spotyt.errors import SpotytError
+from spotyt.locks import locked
+from spotyt.log import get_logger
+from spotyt.names import LIKED_SONGS, is_for_liked_songs
+from spotyt.remembered import earlier_settings, lasting_options, options_for_update, remembered_options, restore_options
+from spotyt.spotify.details import add_details, copy_details, lacking_details
+from spotyt.spotify.tracks import get_liked_songs, get_playlist_tracks
+from spotyt.store import save_tracks
+from spotyt.undo import UndoLog, last_update
+
+logger = get_logger("pipeline")
+
+class Upkeep:
+    """A part of Pipeline, which has the settings and the logins"""
+
+    def check(self, playlist, on_progress=None):
+        """
+        Looks for broken songs, and for those with another length than on Spotify (max_length_difference of the search).
+        Only looks, changes nothing. See check_songs() in audio/check.py for on_progress and the result
+        """
+        most = self.search_settings.max_length_difference
+        return check_songs(playlist.songs, str(playlist.songs_folder), self.threads, most, on_progress)
+
+    def update(self, playlist, preview=False, on_progress=None):
+        """
+        Gives songs that are already downloaded the tags that new ones get. The music, the covers and all other tags stay.
+        preview: only look, change nothing. undo_update() takes it back.
+        on_progress(done, total, song, result, changes) and the counts: {"changed", "same", "failed", "missing"}, see
+        retag_songs() in audio/retag.py. changes: {tag: (values before, values after)}. on_other_options is asked first
+        """
+        self._check_searched(playlist)
+        earlier, remembered = earlier_settings(playlist, "tags", self.tag_settings), remembered_options(playlist)
+        with options_for_update(self, playlist, "tags", preview):
+            years = earliest_years(playlist.songs) if self.tag_settings.earliest_year else None
+            how = {"settings": self.tag_settings, "years": years, "earlier": earlier, "threads": self.threads, "on_progress": on_progress}
+            with nullcontext() if preview else self._changing_songs(playlist), UndoLog(playlist, remembered) as log:
+                return retag_songs(playlist.songs, str(playlist.songs_folder), before_change=None if preview else log.note, **how)
+
+    def undo_update(self, playlist, on_progress=None):
+        """
+        Takes back the last update(), also one that was stopped halfway. Again: the one before. Tags that were changed
+        since then stay as they are. on_progress and the counts are those of update(). Raises SpotytError if there is none
+        """
+        self._check_searched(playlist)
+        with self._changing_songs(playlist):
+            last = last_update(playlist)
+            if not last:
+                raise SpotytError(f"There is no update of {playlist.name} to take back")
+            file, options, changes = last
+            counts = undo_songs(playlist.songs, str(playlist.songs_folder), changes, self.threads, on_progress)
+            if not counts["failed"]:  # otherwise it can be tried again
+                restore_options(playlist, options, "tags")
+                file.unlink()
+        return counts
+
+    def update_covers(self, playlist, on_progress=None):
+        """
+        Gives songs that are already downloaded a bigger cover, if there is one. The music stays as it is.
+        on_progress(done, total, song, result) and the counts: {"updated", "kept", "failed", "missing"}, see audio/artwork.py
+        """
+        with lasting_options(self, playlist, "covers", ask=False), self._changing_songs(playlist):
+            return replace_covers(playlist.songs, str(playlist.songs_folder), self.covers, on_progress)
+
+    def add_details(self, playlist):
+        """
+        Adds what the export saves today to a playlist of an earlier version: album artists, genres, totals, the date a song
+        was added and so on, see spotify/details.py. Only what is missing. The music stays as it is.
+        Returns how many songs still lack something, because Spotify doesn't answer or no longer has them
+        """
+        self._check_searched(playlist)
+        tracks = [song["spotify"] for song in playlist.songs]
+        with self._working_on(playlist):
+            missing = add_details(self._spotify, tracks, self._listed(playlist), self.export_settings.pause)
+            save_tracks(playlist.songs, str(playlist.enriched_file))
+        if playlist.custom_enriched_file is None and playlist.export_file.exists():  # a new search starts with it
+            exported = read_export(replace(playlist, songs=[])).songs
+            copy_details(tracks, exported)
+            save_tracks(exported, str(playlist.export_file))
+        logger.info(f"✓ Saved the details of {len(tracks) - missing} of {len(tracks)} songs to {playlist.enriched_file}")
+        return missing
+
+    def without_details(self, playlist):
+        """How many songs add_details() could add something to. Doesn't ask Spotify"""
+        return lacking_details([song.get("spotify", song) for song in playlist.songs])
+
+    def _changing_songs(self, playlist):
+        """Keeps other runs away from the MP3s"""
+        return locked(playlist.songs_folder / "download")
+
+    def _listed(self, playlist):
+        """A function that reads the user's list again. None if it isn't known which one it was"""
+        owner, tries = self._finder.names.owner(playlist.name), self.export_settings.tries
+        if owner == LIKED_SONGS or is_for_liked_songs(playlist.name):
+            return lambda: get_liked_songs(self._spotify, tries=tries)
+        return (lambda: get_playlist_tracks(self._spotify, owner, tries)) if owner else None

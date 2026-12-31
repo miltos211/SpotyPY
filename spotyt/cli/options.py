@@ -7,13 +7,13 @@ from spotyt.cli.common import ask_choice
 from spotyt.log import get_logger
 from spotyt.options import OPTIONS, as_text, options_of
 from spotyt.remembered import NEW, SAME, STOP, remembered_options
-from spotyt.settings import Download, Export, Search
+from spotyt.settings import Download, Export, Search, Tags
 
 logger = get_logger("spotyt")
 
 KEEP_TRYING = 3600  # seconds
-CLASSES = {"export": Export, "search": Search, "download": Download, "covers": CoverFinder}
-TITLES = {"export": "Reading Spotify's lists", "search": "Searching videos", "download": "Downloading", "covers": "Covers"}
+CLASSES = {"export": Export, "search": Search, "download": Download, "tags": Tags, "covers": CoverFinder}
+TITLES = {"export": "Reading Spotify's lists", "search": "Searching videos", "download": "Downloading", "tags": "Tags", "covers": "Covers"}
 
 def _usual_value(option):
     return as_text(option, getattr(CLASSES[option.group](), option.field))
@@ -42,7 +42,7 @@ def add_options(parser, group, only=None):
 def add_answers(parser):
     """For playlists that were made with other options, instead of the question"""
     answers = parser.add_argument_group("If the playlist was made with other options").add_mutually_exclusive_group()
-    answers.add_argument("-y", "--yes", action="store_true", help="Don't ask, use the new ones for new songs")
+    answers.add_argument("-y", "--yes", action="store_true", help="Don't ask, use the new ones")
     answers.add_argument("--same-options", action="store_true", help="Don't ask, use the ones from last time")
 
 def check_options(parser, args):
@@ -70,13 +70,17 @@ def _answer(args):
         return lambda playlist, changes: SAME
     return ask_about_options if sys.stdin.isatty() else _refuse
 
-def _describe(playlist, changes):
+def describe_changes(playlist, changes):
     lines = [f"  {change.option.name}: {change.before} before, {change.now} now" for change in changes]
     return "\n".join([f"{playlist.name} has songs that were made with other options:", *lines])
 
+def _hint(changes):
+    """Tags are the only ones that songs can get later"""
+    return " To change the tags of those as well, use: spotyt update" if any(change.option.group == "tags" for change in changes) else ""
+
 def ask_about_options(playlist, changes):
     """See on_other_options in Pipeline"""
-    question = (f"\n{_describe(playlist, changes)}\nNew songs won't match the ones you have. Are you sure?\n"
+    question = (f"\n{describe_changes(playlist, changes)}\nNew songs won't match the ones you have.{_hint(changes)} Are you sure?\n"
                 "y = yes, use the new ones, s = the same as before, n = stop (y/s/N): ")
     try:
         return {"y": NEW, "s": SAME, "n": STOP}[ask_choice(question, ["y", "s", "n"], "n")]
@@ -84,7 +88,7 @@ def ask_about_options(playlist, changes):
         return STOP
 
 def _refuse(playlist, changes):
-    logger.warning(f"{_describe(playlist, changes)}\nChoose --same-options, or --yes to use the new ones for new songs")
+    logger.warning(f"{describe_changes(playlist, changes)}\nChoose --same-options, or --yes to use the new ones for new songs.{_hint(changes)}")
     return STOP
 
 def show_unusual_options(playlist):

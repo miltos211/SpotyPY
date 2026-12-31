@@ -6,19 +6,20 @@ from functools import partial
 
 from spotyt.audio.covers import CoverFinder
 from spotyt.audio.files import assign_filenames, remove_leftovers
+from spotyt.audio.versions import earliest_years
 from spotyt.config import DEFAULT_THREADS
 from spotyt.download.pace import Pace
 from spotyt.download.report import Report
 from spotyt.download.worker import add_tags_and_artwork, download_song, get_song_names
 from spotyt.errors import FileError, SpotytError
 from spotyt.log import get_logger
-from spotyt.settings import Download
+from spotyt.settings import Download, Tags
 from spotyt.store import SongTexts, get_download_state, save_tracks
 from spotyt.threads import as_finished, worker_pool
 
 logger = get_logger("download")
 
-def create_shared_context(entries, output_dir=None, settings=Download()):
+def create_shared_context(entries, output_dir=None, settings=Download(), tags=Tags()):
     """State shared by all download workers"""
     if output_dir:
         remove_leftovers(output_dir)
@@ -28,6 +29,7 @@ def create_shared_context(entries, output_dir=None, settings=Download()):
     cancelled = threading.Event()
     return {
         'settings': settings,
+        'tagging': {'settings': tags, 'years': earliest_years(entries) if tags.earliest_year else None},
         'report': Report(),
         'pace': Pace(settings, cancelled),
         'filenames': filenames,
@@ -37,9 +39,9 @@ def create_shared_context(entries, output_dir=None, settings=Download()):
     }
 
 def download_threaded(entries, output_dir, max_workers=DEFAULT_THREADS, json_path=None, on_progress=None, covers=None,
-                      settings=Download()):
-    """Download several songs at the same time. See _finish_all() for on_progress, covers and the result"""
-    shared_context = create_shared_context(entries, output_dir, settings)
+                      settings=Download(), tags=Tags()):
+    """Download several songs at the same time. tags: how they are tagged. See _finish_all() for on_progress, covers and the result"""
+    shared_context = create_shared_context(entries, output_dir, settings, tags)
     _log_songs(entries)
     total = len(entries)
 
@@ -54,30 +56,30 @@ def download_threaded(entries, output_dir, max_workers=DEFAULT_THREADS, json_pat
             futures = {executor.submit(download_song, (index, entry, total, output_dir, shared_context)): index
                        for index, entry in enumerate(entries, 1)}
             finished = ((futures[future], future.result) for future in as_finished(futures))
-            return _finish_all(finished, entries, json_path, on_progress, covers)
+            return _finish_all(finished, entries, json_path, on_progress, covers, shared_context['tagging'])
     except BaseException:
         _save_progress(entries, json_path)  # Include downloads that were still finishing
         raise
     finally:
         shared_context['report'].log(shared_context['pace'].paused_seconds())
 
-def download_sequential(entries, output_dir, json_path=None, on_progress=None, covers=None, settings=Download()):
+def download_sequential(entries, output_dir, json_path=None, on_progress=None, covers=None, settings=Download(), tags=Tags()):
     """Download the songs one by one. See _finish_all() for on_progress, covers and the result"""
-    shared_context = create_shared_context(entries, output_dir, settings)
+    shared_context = create_shared_context(entries, output_dir, settings, tags)
     _log_songs(entries)
     total = len(entries)
     logger.info(f"Downloading {total} tracks sequentially...")
     finished = ((index, partial(download_song, (index, entry, total, output_dir, shared_context)))
                 for index, entry in enumerate(entries, 1))
     try:
-        return _finish_all(finished, entries, json_path, on_progress, covers)
+        return _finish_all(finished, entries, json_path, on_progress, covers, shared_context['tagging'])
     except BaseException:
         _save_progress(entries, json_path)
         raise
     finally:
         shared_context['report'].log(shared_context['pace'].paused_seconds())
 
-def _finish_all(finished, entries, json_path, on_progress, covers):
+def _finish_all(finished, entries, json_path, on_progress, covers, tagging):
     """
     Adds the tags and artwork of each download, and saves the progress. finished: yields (index, get_result).
     on_progress(done, total, entry, result) is called when nothing is left to do for a song. result: one of the words below.
@@ -90,7 +92,7 @@ def _finish_all(finished, entries, json_path, on_progress, covers):
     for done, (index, get_result) in enumerate(finished, 1):
         result = _get_result(get_result, index, entries)
         if isinstance(result, dict):
-            result = _add_metadata(index, len(entries), result, covers)
+            result = _add_metadata(index, len(entries), result, covers, tagging)
         elif result not in results:
             result = "failed"
         results[result] += 1
@@ -132,12 +134,12 @@ def _get_result(get_result, index, entries):
         logger.warning(f"✗ [{index}/{total}] Download failed")
     return result
 
-def _add_metadata(index, total, song, covers):
+def _add_metadata(index, total, song, covers, tagging):
     """Returns "success" or "metadata_failed" """
     name = os.path.basename(song["file_path"])
     logger.info(f"[{index}/{total}] Processing metadata: {name}")
     try:
-        if add_tags_and_artwork(song["file_path"], song["entry"], covers) == "success":
+        if add_tags_and_artwork(song["file_path"], song["entry"], covers, tagging) == "success":
             logger.info(f"✓ [{index}/{total}] Complete: {name}")
             return "success"
         logger.warning(f"⚠ [{index}/{total}] Downloaded but metadata failed")

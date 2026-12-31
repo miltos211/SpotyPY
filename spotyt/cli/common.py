@@ -51,6 +51,12 @@ def show_check(results):
     logger.info(f"Fine: {counts['fine']}, broken: {counts['broken']}, wrong length: {counts['wrong_length']}, not downloaded: {counts['missing']}")
     return not counts["broken"] and not counts["wrong_length"]
 
+def show_details(missing):
+    """Returns False if something is missing"""
+    if missing:
+        logger.warning(f"{missing} songs still lack something. Try again later, or Spotify no longer has them")
+    return not missing
+
 def show_push(result):
     """Returns False if videos are missing because of the quota, or if none were added"""
     logger.info(f"Added: {result['added']}, failed: {result['failed']}, left out by the quota: {result['left']}")

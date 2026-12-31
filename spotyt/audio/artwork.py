@@ -5,7 +5,7 @@ from mutagen.id3 import APIC, ID3
 from mutagen.mp3 import MP3
 
 from spotyt.audio.covers import CoverFinder, image_width
-from spotyt.audio.files import COMPLETE, NO_COVER, assign_filenames, check_entry_file, detect_image_format, edit_copy
+from spotyt.audio.files import COMPLETE, NO_COVER, assign_filenames, check_entry_file, detect_image_format, edit_copy, save_tags
 from spotyt.log import get_logger
 
 logger = get_logger("artwork")
@@ -45,7 +45,7 @@ def _add_cover(file_path, image_bytes, mime_type):
         audio.add_tags()
     audio.tags.delall('APIC')
     audio.tags.add(APIC(encoding=3, mime=mime_type, type=3, desc='Album Cover', data=image_bytes))  # 3: UTF-8, and front cover
-    audio.save(v2_version=3)  # Use ID3v2.3 for better compatibility
+    save_tags(audio.tags, file_path)
     return { "status": 200, "size": len(image_bytes), "mime_type": mime_type }
 
 def replace_covers(songs, folder, covers=None, on_progress=None):

@@ -234,6 +234,18 @@ def is_playable(path):
         return False
 
 
+# Tags of ID3v2.4 without a successor in 2.3. Many programs also read them there, so they stay
+KEPT_TAGS = ("ASPI", "EQU2", "RVA2", "SEEK", "SIGN", "TDEN", "TDRL", "TDTG", "TMOO", "TPRO", "TSOA", "TSOP", "TSOT", "TSST")
+
+def save_tags(tags, path):
+    """As ID3v2.3, which every player can read. Several values stay separate"""
+    kept = [frame for name in KEPT_TAGS for frame in tags.getall(name)]
+    tags.update_to_v23()  # such as the year, which has another name there
+    for frame in kept:
+        tags.add(frame)
+    tags.save(path, v2_version=3, v23_sep=None)
+
+
 # Written into the file, because a run can stop before the JSON is saved
 
 def note_replacement(path, video_id, replacement_id):
@@ -242,7 +254,7 @@ def note_replacement(path, video_id, replacement_id):
     if tags is None:
         tags = ID3()
     tags.add(TXXX(encoding=3, desc=REPLACEMENT_TAG, text=f"{video_id} {replacement_id}"))
-    tags.save(path, v2_version=3)
+    save_tags(tags, path)
 
 
 def noted_replacement(path, video_id):

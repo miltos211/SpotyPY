@@ -71,3 +71,45 @@ def read_enriched(playlist):
             raise
         logger.warning(str(e))
     return playlist if playlist.is_searched else None
+
+class EarlierRuns:
+    """A part of Pipeline, which has the folder and the PlaylistFinder"""
+
+    def load(self, playlist):
+        """A playlist from an earlier run, to continue with search(), download() or push()"""
+        name = self.name_of(playlist)
+        return self._load_enriched(name) or self._load_export(name)
+
+    def earlier_run(self, playlist):
+        """What run() would continue. Returns None if there is no usable earlier run"""
+        return self._load_enriched(self.name_of(playlist))
+
+    def earlier_liked_songs(self):
+        """What run_liked_songs() would continue: the latest run without a limit. Returns None if there is none"""
+        name = latest_liked_songs(self.folder, self._finder.names)
+        result = self._load_enriched(name) if name else None
+        if result and self._finder.names.owner(result.name) != LIKED_SONGS:
+            logger.warning(f"{result.name} was made by an earlier version. If its {len(result.songs)} songs are only a part "
+                           "of your liked songs (--limit), start again with --fresh")
+        return result
+
+    def load_export(self, playlist):
+        """Like load(), but without the videos, even if they were already searched"""
+        return self._load_export(self.name_of(playlist))
+
+    def _load_export(self, name):
+        return read_export(Playlist(name, self.folder))
+
+    def earlier_files(self, searched=True):
+        """The JSON files in out/ for open_file(), newest first. searched: with videos, otherwise as exported"""
+        return find_files(self.folder, searched)
+
+    def open_file(self, path, songs_folder=None):
+        """
+        A playlist from any JSON file of the export or the search. The search saves its result next to it.
+        songs_folder: where its MP3s are or should go. Default: the usual place
+        """
+        return open_playlist(path, self.folder, songs_folder)
+
+    def _load_enriched(self, name):
+        return read_enriched(Playlist(name, self.folder))

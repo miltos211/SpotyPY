@@ -124,14 +124,14 @@ def _download_in_turn(entry, video_id, options, shared_context):
             return {"status": 500, "error": "Stopped"}
         result = None
         try:
-            result = _run_download(entry, video_id, options, shared_context['report'])
+            result = _run_download(entry, video_id, options, shared_context)
             if result["status"] == BLOCKED:
                 update_download_state(entry, 'blocked', error=result["error"])
         finally:
             again = pace.finish(turn, video_id, result)
     return result
 
-def _run_download(entry, video_id, options, report):
+def _run_download(entry, video_id, options, shared_context):
     """
     Downloads and tags in a temporary folder. Only a finished file is moved to the songs, so nothing half-done is
     left there, and the file always tells which song it is
@@ -142,12 +142,12 @@ def _run_download(entry, video_id, options, report):
     os.makedirs(options["output_dir"], exist_ok=True)
     with work_folder(options["output_dir"]) as folder:
         result = run_yt_dlp(video_url=video_url, **{**options, "output_dir": folder})
-        report.add(result)
+        shared_context['report'].add(result)
         if result["status"] != 200:
             return result
         if not is_playable(result["path"]):
             return {"status": 500, "error": "The downloaded file has no sound"}
-        tag_from_enriched(entry, result["path"])
+        tag_from_enriched(entry, result["path"], **shared_context['tagging'])
         if video_id != get_video_id(entry):
             note_replacement(result["path"], get_video_id(entry), video_id)
         if not publish(result["path"], file_path, entry):
@@ -202,8 +202,8 @@ def _record_result(song_data, result):
     logger.info(f"[{index}/{total}] Download complete: {os.path.basename(file_path)} (by {get_song_names(entry)[1]})")
     return {"status": "downloaded", "file_path": file_path, "entry": entry}
 
-def add_tags_and_artwork(file_path, entry, covers=None):
-    """covers: a CoverFinder. Returns "success" or "failed" """
+def add_tags_and_artwork(file_path, entry, covers=None, tagging=None):
+    """covers: a CoverFinder. tagging: more parameters for tag_from_enriched(). Returns "success" or "failed" """
     if not os.path.isfile(file_path):
         logger.error(f"File not found before metadata: {file_path}")
         return "failed"
@@ -214,7 +214,7 @@ def add_tags_and_artwork(file_path, entry, covers=None):
     if check_song_file(file_path, entry.get("spotify") or {}) in (COMPLETE, NO_COVER):
         return _add_artwork(file_path, entry, covers)
     try:
-        result = tag_from_enriched(entry, file_path)
+        result = tag_from_enriched(entry, file_path, **(tagging or {}))
     except Exception as e:
         logger.error(f"=== TAGGER EXCEPTION === Error: {str(e)}")
         logger.debug("Exception details:", exc_info=True)

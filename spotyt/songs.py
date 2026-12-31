@@ -3,10 +3,15 @@ from spotyt.errors import DamagedFile, FileError
 from spotyt.store import get_download_state, load_tracks
 
 TEXT = (str, type(None))
+NUMBER = (int, type(None))
 STATE_TYPES = {
     "status": TEXT, "last_error": TEXT, "file_path": TEXT, "replacement_video_id": TEXT,
     "attempt_count": (int, type(None)), "failure_count": (int, type(None)), "delays_applied": (list, type(None)),
 }
+
+# Extras of the export. Unusable ones are left out, and can be added again
+DETAILS = {"added_at": TEXT, "album_id": TEXT, "album_type": TEXT, "album_tracks": NUMBER, "disc_tracks": NUMBER, "disc_total": NUMBER,
+           "album_artists": list, "artist_ids": list, "genres": list}
 
 def load_songs(path):
     """Completes what is missing. Raises FileError, or DamagedFile if some songs are fine. It names the first unusable one"""
@@ -46,7 +51,13 @@ def _check_track(track):
     track["name"] = track.get("name") or ""
     if not isinstance(track.get("duration_ms"), (int, float)):
         track["duration_ms"] = None
+    for field, kind in DETAILS.items():
+        if field in track and not _is_usable(track[field], kind):
+            del track[field]
     return _check_artists(track)
+
+def _is_usable(value, kind):
+    return isinstance(value, kind) and (kind is not list or all(isinstance(part, TEXT) for part in value))
 
 def _check_artists(track):
     artists = track.get("artists") or []

@@ -15,6 +15,10 @@ def _check_count(name, value, least=0):
     if type(value) is not int or value < least:
         raise ValueError(f"{name} must be a whole number, {least} or more")
 
+def _check_word(name, value, words):
+    if value not in words:
+        raise ValueError(f"{name} must be one of: {', '.join(words)}")
+
 def _check_range(name, value):
     if not isinstance(value, (tuple, list)) or len(value) != 2:
         raise ValueError(f"{name} must be two numbers: the shortest and the longest wait")
@@ -25,9 +29,12 @@ def _check_range(name, value):
 class Export:
     """options.py says what each one does. The values are checked here"""
     tries: int = 2
+    details: bool = True
+    pause: float = 0.2
 
     def __post_init__(self):
         _check_count("tries", self.tries, 1)
+        _check_number("pause", self.pause)
 
 @dataclass(frozen=True)
 class Search:
@@ -44,8 +51,7 @@ class Search:
         _check_number("pause", self.pause)
         if self.max_length_difference is not None:
             _check_number("max_length_difference", self.max_length_difference)
-        if self.explicit not in EXPLICIT:
-            raise ValueError(f"explicit must be one of: {', '.join(EXPLICIT)}")
+        _check_word("explicit", self.explicit, EXPLICIT)
         _check_count("candidates", self.candidates, 1)
         _check_count("warn_after_empty", self.warn_after_empty)
 
@@ -82,6 +88,32 @@ class Download:
             _check_number("pauses", pause)
         if self.retry_every is not None:
             _check_number("retry_every", self.retry_every, 60)
+
+@dataclass(frozen=True)
+class Tags:
+    """options.py says what each one does. The values are checked here"""
+    artists: str = "all"
+    artist_separator: str = "; "  # a comma is part of some names, such as Tyler, The Creator
+    separate_artists: bool = True
+    album_artist: str = "album"
+    clean_titles: bool = True
+    version_labels: bool = True
+    sort_names: tuple | None = ("the", "a", "an")
+    earliest_year: bool = True
+    totals: bool = True
+    compilation: bool = True
+    genres: int = 1
+    release_type: bool = True
+    date_added: bool = False
+
+    def __post_init__(self):
+        _check_word("artists", self.artists, ("all", "first"))
+        _check_word("album_artist", self.album_artist, ("album", "song"))
+        if not isinstance(self.artist_separator, str) or not self.artist_separator.strip():
+            raise ValueError("artist_separator must be a text, such as ; or /")
+        if self.sort_names is not None and (not isinstance(self.sort_names, (tuple, list)) or not all(isinstance(word, str) for word in self.sort_names)):
+            raise ValueError("sort_names must be a list of words, or None")
+        _check_count("genres", self.genres)
 
 def _is_quality(quality):
     if isinstance(quality, str):

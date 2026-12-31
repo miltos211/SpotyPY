@@ -10,9 +10,9 @@ def __getattr__(name):
     if name == "Pipeline":
         from spotyt.pipeline import Pipeline
         return Pipeline
-    if name in ("Export", "Search", "Download"):
-        from spotyt.settings import Download, Export, Search
-        return {"Export": Export, "Search": Search, "Download": Download}[name]
+    if name in ("Export", "Search", "Download", "Tags"):
+        from spotyt.settings import Download, Export, Search, Tags
+        return {"Export": Export, "Search": Search, "Download": Download, "Tags": Tags}[name]
     if name == "CoverFinder":
         from spotyt.audio.covers import CoverFinder
         return CoverFinder

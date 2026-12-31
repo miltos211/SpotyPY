@@ -25,7 +25,7 @@ def test_refuses_to_raise(monkeypatch, tmp_path):
     monkeypatch.setattr("sys.argv", ["ratchet"])
     ratchet.main()
     rules = ratchet.read()
-    rules["file_lines"][next(iter(rules["file_lines"]))] -= 1
+    rules["script_prints"][next(iter(rules["script_prints"]))] -= 1
     ratchet.write(rules)
     before = ratchet.BASELINE.read_text()
     with pytest.raises(SystemExit, match="Refusing"):

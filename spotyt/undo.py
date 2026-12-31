@@ -1,0 +1,59 @@
+"""Notes what an update changes, before it happens, so that it can be taken back."""
+import json
+import os
+import time
+from threading import Lock
+
+from spotyt.errors import FileError
+from spotyt.recognize import file_key
+
+KEPT = 10  # updates of each playlist that can be taken back
+
+def _folder(playlist):
+    return playlist.enriched_file.parent / ".undo" / file_key(playlist.enriched_file.stem)
+
+class UndoLog:
+    """
+    One file for each update, with a line for each song. options: what was remembered for the playlist before.
+    There is no file until something changes. At the end it forgets the oldest updates
+    """
+    def __init__(self, playlist, options):
+        self.folder, self.options = _folder(playlist), options
+        self.file, self.lock = None, Lock()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *error):
+        if self.file:
+            self.file.close()
+            for old in sorted(self.folder.glob("*.jsonl"))[:-KEPT]:
+                old.unlink(missing_ok=True)
+
+    def note(self, path, changes):
+        """changes: {tag: (values before, values after)}. Written before this returns. Raises FileError"""
+        with self.lock:
+            try:
+                if self.file is None:
+                    self.folder.mkdir(parents=True, exist_ok=True)
+                    self.file = open(self.folder / f"{time.time_ns():020d}.jsonl", "x", encoding="utf-8")
+                    self._write({"options": self.options})
+                self._write({"file": os.path.basename(path), "changes": changes})
+            except OSError as e:
+                raise FileError(f"The old tags can't be saved, so nothing more is changed: {e}") from e
+
+    def _write(self, data):
+        self.file.write(json.dumps(data, ensure_ascii=False) + "\n")
+        self.file.flush()
+
+def last_update(playlist):
+    """Returns (its file, the options before it, {file name: changes}), or None. Raises FileError"""
+    file = max(_folder(playlist).glob("*.jsonl"), default=None)
+    if not file:
+        return None
+    try:
+        first, *lines, _ = file.read_text(encoding="utf-8").split("\n")  # the last one is empty, or was cut off
+        songs = [json.loads(line) for line in lines]
+        return file, dict(json.loads(first)["options"]), {song["file"]: dict(song["changes"]) for song in songs}
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        raise FileError(f"The last update can't be taken back, {file} is damaged: {e}") from e

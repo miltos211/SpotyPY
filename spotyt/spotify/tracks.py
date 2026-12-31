@@ -40,16 +40,15 @@ def get_liked_songs(sp, limit=None, tries=Export.tries):
 def _read_track(item):
     """Returns None for removed songs"""
     track = get_field(item, "item", "track") if item is not None else None
-    return _to_track(track) if track else None
+    return {**to_track(track), "added_at": item.get("added_at")} if track else None
 
-def _to_track(track):
+def to_track(track):
     """The fields every later step depends on"""
-    album = track.get("album") or {}
+    artists = _named(track.get("artists"))
     return {
         "name": track.get("name"),
-        "artists": [artist["name"] for artist in track.get("artists") or [] if artist.get("name")],
-        "album": album.get("name"),
-        "release_date": album.get("release_date"),
+        "artists": [artist["name"] for artist in artists],
+        **_album_of(track.get("album") or {}),
         "explicit": track.get("explicit"),
         "track_number": track.get("track_number"),
         "disc_number": track.get("disc_number"),
@@ -57,7 +56,21 @@ def _to_track(track):
         "spotify_url": (track.get("external_urls") or {}).get("spotify"),
         "id": track.get("id"),
         "isrc": (track.get("external_ids") or {}).get("isrc"),
-        "cover_url": next((image["url"] for image in album.get("images") or [] if image.get("url")), None)  # the biggest is first
+        "artist_ids": [artist.get("id") for artist in artists]
+    }
+
+def _named(artists):
+    return [artist for artist in artists or [] if artist.get("name")]
+
+def _album_of(album):
+    return {
+        "album": album.get("name"),
+        "release_date": album.get("release_date"),
+        "cover_url": next((image["url"] for image in album.get("images") or [] if image.get("url")), None),  # the biggest is first
+        "album_id": album.get("id"),
+        "album_artists": [artist["name"] for artist in _named(album.get("artists"))],
+        "album_type": album.get("album_type"),  # album, single or compilation
+        "album_tracks": album.get("total_tracks")  # on all discs together
     }
 
 def liked_songs_path(base_dir=OUT_FOLDER):

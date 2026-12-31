@@ -119,7 +119,7 @@ def test_songs_blamed_by_earlier_versions(pipe, error):  # noqa: F811
 def test_same_result_with_and_without_threads(tmp_path, monkeypatch, ytdlp_command, web, problem):
     web.cover()
     if problem == "tags":
-        monkeypatch.setattr(pool, "add_tags_and_artwork", lambda path, song, covers: "failed")
+        monkeypatch.setattr(pool, "add_tags_and_artwork", lambda path, song, covers, tagging: "failed")
     ytdlp_command.plan({"video000002": {"error": "ERROR: Private video"}})
     results, steps = [], []
     for threads in (0, 3):

@@ -15,6 +15,8 @@ playlists = load("spotify_playlists")
 auth = load("spotify_auth")
 SpotifyError, LoginError = load("errors").SpotifyError, load("errors").LoginError
 ID = "37i9dQZF1DXcBWIGoYBM5M"
+# What an answer without these fields gives
+NOTHING_MORE = {"artist_ids": [None], "album_id": None, "album_artists": [], "album_type": None, "album_tracks": None, "added_at": None}
 
 
 def error(status):
@@ -24,13 +26,24 @@ def error(status):
 class FakeSpotify:
     """Serves items page by page. fail_at: page number that raises `failure`"""
     def __init__(self, items=(), failure=None, fail_at=0):
-        self.items, self.failure, self.fail_at, self.calls = list(items), failure, fail_at, []
+        self.items, self.failure, self.fail_at, self.calls, self.asked = list(items), failure, fail_at, [], []
 
     def _page(self, limit, offset):
         if self.failure and len(self.calls) == self.fail_at:
             raise self.failure
         self.calls.append((limit, offset))
         return {"items": self.items[offset:offset + limit], "next": "more" if offset + limit < len(self.items) else None}
+
+    def tracks(self, ids):
+        self.asked.append(("tracks", len(ids)))
+        known = {item["track"]["id"]: item["track"] for item in self.items}
+        return {"tracks": [known.get(key) for key in ids]}
+
+    def artists(self, ids):
+        return {"artists": [None] * len(ids)}
+
+    def albums(self, ids):
+        return {"albums": [None] * len(ids)}
 
     def playlist_items(self, playlist_id, limit, offset):
         self.playlist_id = playlist_id
@@ -115,7 +128,7 @@ def test_unexpected_errors(getter):
 def test_track_format(source):
     """Every later step depends on these exact fields"""
     result = GETTERS[source][0](FakeSpotify([spotify_item(3, artists=[{"name": "A"}, {"name": "B"}])]))
-    assert result == [track(3, artists=["A", "B"])]
+    assert result == [track(3, artists=["A", "B"], **{**NOTHING_MORE, "artist_ids": [None, None]})]
 
 
 def test_biggest_cover_is_saved():
@@ -134,7 +147,7 @@ def test_current_field_names(source):
     """Spotify renamed "track" to "item" and, for playlists, "tracks" to "items". Both work"""
     song = spotify_item(1)["track"]
     for item in ({"item": song}, {"item": song, "track": None}, {"item": None, "track": song}):
-        assert GETTERS[source][0](FakeSpotify([item])) == [track(1)]
+        assert GETTERS[source][0](FakeSpotify([item])) == [track(1, **NOTHING_MORE)]
     new = playlist(2)
     new["items"] = new.pop("tracks")
     assert playlists.get_playlists(FakeSpotify([new, None])) == playlists.get_playlists(FakeSpotify([playlist(2)]))

@@ -128,7 +128,7 @@ def test_failures(run, monkeypatch, ytdlp_command):
 
 
 def test_songs_without_tags(run, monkeypatch):
-    monkeypatch.setattr(load("pool"), "add_tags_and_artwork", lambda path, entry, covers: "failed")
+    monkeypatch.setattr(load("pool"), "add_tags_and_artwork", lambda path, entry, covers, tagging: "failed")
     assert "[WARNING] Downloaded without tags: 2" in run("run", "jazz")[1]
 
 

@@ -113,7 +113,7 @@ def test_failed_change_keeps_the_file(tmp_path, monkeypatch, change):
 
     def full(*args, **options):
         raise OSError("No space left")
-    monkeypatch.setattr(tagger.EasyID3 if change == "tags" else artwork.MP3, "save", full)
+    monkeypatch.setattr(tagger.ID3, "save", full)
     result = tagger.tag_from_enriched(entry(2), str(song)) if change == "tags" else artwork.embed_cover_art(str(song), JPEG)
     assert result["status"] == 400 and song.read_bytes() == before and files(tmp_path) == ["a.mp3"]
 

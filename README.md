@@ -106,6 +106,26 @@ and `metadata_failed` (downloaded, but tags or artwork are missing). The library
 calls your function after each song with `(done, total, song, result)`, where `result` is one of those words,
 and `spotyt.log.setup_logging("my_script")` turns on the usual messages.
 
+### Looking after earlier songs
+
+```bash
+spotyt check "My Playlist"      # plays every MP3 and lists broken songs and wrong lengths. Changes nothing
+spotyt details "My Playlist"    # adds album artists, genres, totals and the date a song was added to the JSON files of earlier versions
+spotyt update "My Playlist" --preview    # shows what today's tags would change in the MP3s you have. Changes nothing
+spotyt update "My Playlist"     # writes them
+spotyt update "My Playlist" --undo       # takes the last update back. Again: the one before, up to 10
+```
+
+All of them also work with `--liked-songs`. From Python: `pipeline.check(playlist)`, `pipeline.add_details(playlist)`,
+`pipeline.update(playlist, preview=True)` and `pipeline.undo_update(playlist)`.
+
+- Spotify only has genres for artists, so a song gets those of its first artist who has some
+- `update` takes all options for tags, such as `--artists first`. An option that you turn off is also taken out of the songs
+- It never downloads anything. The music, the covers, and tags from you or other programs that `spotyt` doesn't write stay as they are.
+  If you changed a tag that `spotyt` does write, such as the title, it is written again
+- Use `details` first for songs of earlier versions, otherwise there are no genres, album artists and totals to write
+- The old tags are kept in `out/.undo`
+
 ### Covers
 
 The biggest cover is tried first: the original (often 1000 to 2000 pixels), 640, then 300 pixels from Spotify, then 640 and 300 from YouTube.
@@ -125,6 +145,22 @@ pipeline = Pipeline(covers=CoverFinder(sizes=(640, 300), sources=("spotify",)))
 pipeline.update_covers(pipeline.load("My Playlist"))
 
 cover = CoverFinder(sizes=(300,)).find(song)      # one song of playlist.songs. None if there is no cover
+```
+
+### Tags
+
+Everything comes from Spotify. Guests are written as artists, `The Killers` are sorted under K, "2011 Remaster" and "Radio Edit" move
+to the subtitle, and a song has the year it first came out if your playlist also has an older release. Each of these can be changed
+or turned off, see the options that belong to `Tags` below:
+
+```bash
+spotyt run "My Playlist" --no-clean-titles --artists first --sort-names the,los,die
+```
+
+```python
+from spotyt import Pipeline, Tags
+
+pipeline = Pipeline(tags=Tags(clean_titles=False, artists="first", sort_names=("the", "los", "die")))
 ```
 
 ### Options
@@ -150,6 +186,8 @@ pipeline = Pipeline(
 | Option | Default | What it does |
 | --- | --- | --- |
 | `--export-tries` | 2 | How often Spotify's list is read if it says there are more songs than it sent. 1 only warns |
+| `--details` | on | Also save genres and how many songs each disc has. Takes about one more request for every 10 songs |
+| `--details-pause` | 0.2 | Wait between two of these requests |
 | `--length-difference`* | 5 | How much longer or shorter a video with another title or artist name can be than the song |
 | `--max-length-difference`* | 30 | Never use a video that is longer or shorter than the song by more than this, even if its name fits. none allows any length |
 | `--explicit`* | same | If there is a clean and an explicit version. same takes the one Spotify has, prefer the explicit one if there is one, any doesn't care |
@@ -166,6 +204,19 @@ pipeline = Pipeline(
 | `--free-songs` | 50 | How many songs start faster than that. Ends early if YouTube blocks us |
 | `--pauses` | 120,300,900 | How long everything waits when YouTube blocks us, longer each time. After the last one the run stops |
 | `--retry-every` | none | Instead of stopping then, try one song this often until it works, or none. --keep-trying is the same as 3600 |
+| `--artists`* | all | Who is written as the artist: all including guests, or only the first |
+| `--artist-separator`* | ;  | Between several artists. Commas are part of some names, such as Tyler, The Creator |
+| `--separate-artists`* | on | Also write each artist on their own (ARTISTS), so that programs such as Jellyfin can find the song under each of them |
+| `--album-artist`* | album | album writes the artist of the album, so its songs stay together. song writes everyone on the song |
+| `--clean-titles`* | on | Move "2011 Remaster", "Radio Edit" and the like from the title to the subtitle. Remixes, live and acoustic versions keep their title |
+| `--version-labels`* | on | Also write Remix, Live, Acoustic, Instrumental or Demo on its own (VERSION), if the title says so |
+| `--sort-names`* | the,a,an | Sort artists without these words at the start, so The Killers are under K. none turns it off |
+| `--earliest-year`* | on | If the playlist has the same recording from several albums, use the earliest year for all of them |
+| `--totals`* | on | Write how many songs and discs there are as well, such as 7/10 |
+| `--compilation`* | on | Mark albums by various artists as compilations |
+| `--genres`* | 1 | How many genres are written. 0 writes none |
+| `--release-type`* | on | Write if it is from an album, a single or a compilation |
+| `--date-added`* | off | Write the date you added the song on Spotify (SPOTYT_ADDED) |
 | `--cover-sizes`* | original,640,300 | Widths in pixels, tried in this order. Spotify has original, 640, 300 and 64 |
 | `--cover-sources`* | spotify,youtube | Tried in this order. spotify has the album cover, youtube the picture of the video |
 | `--youtube-cover-sizes`* | 640,300 | Like cover-sizes, for pictures from YouTube. Usually the same without the original |

@@ -49,7 +49,9 @@ def test_same_options_are_no_question(pipe, asked):  # noqa: F811
     assert asked == []
     assert remembered_options(result) == {
         "length-difference": "5", "max-length-difference": "30", "explicit": "same", "candidates": "5", "quality": "0", "lyrics-fallback": "on", "cover-sizes": "original,640,300",
-        "cover-sources": "spotify,youtube", "youtube-cover-sizes": "640,300"}
+        "cover-sources": "spotify,youtube", "youtube-cover-sizes": "640,300", "artists": "all", "artist-separator": "; ", "separate-artists": "on",
+        "album-artist": "album", "clean-titles": "on", "version-labels": "on", "sort-names": "the,a,an", "earliest-year": "on", "totals": "on",
+        "compilation": "on", "genres": "1", "release-type": "on", "date-added": "off"}
 
 
 def test_new_ones(pipe, asked, used):  # noqa: F811
@@ -87,15 +89,18 @@ def test_stop(pipe, asked, music, fresh):  # noqa: F811
 
 
 def test_songs_of_earlier_versions(pipe, asked):  # noqa: F811
-    """They were made with the usual options"""
+    """They were made with the usual options, but had other tags"""
     result, _ = pipe.run("jazz")
     (pipe.folder / "out/.options").unlink()
+    pipe.run("jazz")
+    assert len(asked) == 1 and "artists: first -> all" in asked[0] and "sort-names: none -> the,a,an" in asked[0]
+    assert not any(change.startswith(("quality", "genres", "artist-separator")) for change in asked.pop())
     pipe.run("jazz")
     assert asked == []
     (pipe.folder / "out/.options").write_text('["damaged"]')
     pipe.download_settings = Download(quality=9)
     pipe.run("jazz")
-    assert asked == [["quality: 0 -> 9"]] and quality(result) == "9"
+    assert asked[0][0] == "quality: 0 -> 9" and quality(result) == "9"
 
 
 def test_no_songs_no_question(pipe, asked):  # noqa: F811

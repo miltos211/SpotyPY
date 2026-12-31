@@ -1,10 +1,10 @@
-"""Every option of Search, Download and CoverFinder: what it does and how it is written. The command and its help are made from this."""
+"""Every option of Export, Search, Download, Tags and CoverFinder: what it does and how it is written. The command and its help are made from this."""
 from collections.abc import Callable
 from dataclasses import dataclass
 
 # Where Pipeline keeps the settings of each group, and what they are called in Python
-GROUPS = {"export": "export_settings", "search": "search_settings", "download": "download_settings", "covers": "covers"}
-CLASSES = {"export": "Export", "search": "Search", "download": "Download", "covers": "CoverFinder"}
+GROUPS = {"export": "export_settings", "search": "search_settings", "download": "download_settings", "tags": "tag_settings", "covers": "covers"}
+CLASSES = {"export": "Export", "search": "Search", "download": "Download", "tags": "Tags", "covers": "CoverFinder"}
 
 @dataclass(frozen=True)
 class Option:
@@ -13,6 +13,7 @@ class Option:
     values: what can be written, for the help. Empty for on and off
     read: makes the value from a text. Raises ValueError. None for on and off
     lasting: changes how the songs turn out, so a playlist should always use the same. See remembered.py
+    before: what versions without this option did, if that isn't the default. As it is written in the command
     """
     name: str
     group: str
@@ -21,6 +22,7 @@ class Option:
     values: str = ""
     read: Callable | None = None
     lasting: bool = False
+    before: str | None = None
 
     @property
     def flag(self):
@@ -65,6 +67,8 @@ RANGES = (_range, _range_or_none)
 OPTIONS = (
     Option("export-tries", "export", "tries", "How often Spotify's list is read if it says there are more songs than it sent. 1 only warns",
            "NUMBER", _number),
+    Option("details", "export", "details", "Also save genres and how many songs each disc has. Takes about one more request for every 10 songs"),
+    Option("details-pause", "export", "pause", "Wait between two of these requests", "SECONDS", _number),
 
     Option("length-difference", "search", "length_difference", "How much longer or shorter a video with another title or artist name can be than the song",
            "SECONDS", _number, lasting=True),
@@ -94,6 +98,28 @@ OPTIONS = (
            "SECONDS,SECONDS,...", _list_of(_number)),
     Option("retry-every", "download", "retry_every", "Instead of stopping then, try one song this often until it works, or none. "
            "--keep-trying is the same as 3600", "SECONDS", _or_none(_number)),
+
+    Option("artists", "tags", "artists", "Who is written as the artist: all including guests, or only the first",
+           "all|first", str, lasting=True, before="first"),
+    Option("artist-separator", "tags", "artist_separator", "Between several artists. Commas are part of some names, such as Tyler, The Creator",
+           "TEXT", str, lasting=True),
+    Option("separate-artists", "tags", "separate_artists", "Also write each artist on their own (ARTISTS), so that programs such as Jellyfin "
+           "can find the song under each of them", lasting=True, before="off"),
+    Option("album-artist", "tags", "album_artist", "album writes the artist of the album, so its songs stay together. song writes everyone on the song",
+           "album|song", str, lasting=True, before="song"),
+    Option("clean-titles", "tags", "clean_titles", 'Move "2011 Remaster", "Radio Edit" and the like from the title to the subtitle. '
+           "Remixes, live and acoustic versions keep their title", lasting=True, before="off"),
+    Option("version-labels", "tags", "version_labels", "Also write Remix, Live, Acoustic, Instrumental or Demo on its own (VERSION), if the title says so",
+           lasting=True, before="off"),
+    Option("sort-names", "tags", "sort_names", 'Sort artists without these words at the start, so The Killers are under K. none turns it off',
+           "WORD,WORD,...", _or_none(_list_of(str)), lasting=True, before="none"),
+    Option("earliest-year", "tags", "earliest_year", "If the playlist has the same recording from several albums, use the earliest year for all of them",
+           lasting=True, before="off"),
+    Option("totals", "tags", "totals", "Write how many songs and discs there are as well, such as 7/10", lasting=True, before="off"),
+    Option("compilation", "tags", "compilation", "Mark albums by various artists as compilations", lasting=True, before="off"),
+    Option("genres", "tags", "genres", "How many genres are written. 0 writes none", "NUMBER", _number, lasting=True),
+    Option("release-type", "tags", "release_type", "Write if it is from an album, a single or a compilation", lasting=True, before="off"),
+    Option("date-added", "tags", "date_added", "Write the date you added the song on Spotify (SPOTYT_ADDED)", lasting=True, before="off"),
 
     Option("cover-sizes", "covers", "sizes", "Widths in pixels, tried in this order. Spotify has original, 640, 300 and 64",
            "SIZE,SIZE,...", _list_of(_number_or_word), lasting=True),

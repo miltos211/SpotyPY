@@ -32,10 +32,17 @@ def read_items(request, *args, limit, what, convert, hints=None, count=None):
 
 def _read_page(request, convert, hints):
     """Returns (converted items, whether there are more pages, how many items there are on all pages or None)"""
-    from spotipy import SpotifyException  # loaded late, see Pipeline
-    try:
+    def read():
         page = request()
         return [convert(item) for item in get_field(page, "items") or []], bool(page.get("next")), page.get("total")
+    return send(read, hints)
+
+def send(request, hints=None):
+    """Returns what request() returns. All its problems become a SpotifyError. hints: {HTTP status: message}"""
+    hints = hints or {}
+    from spotipy import SpotifyException  # loaded late, see Pipeline
+    try:
+        return request()
     except SpotytError:  # also if the login fails, which happens at the first request
         raise
     except SpotifyException as e:

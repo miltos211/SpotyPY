@@ -5,30 +5,30 @@ from dataclasses import replace
 from functools import cached_property
 from pathlib import Path
 
-from spotyt.audio.artwork import replace_covers
-from spotyt.audio.check import check_songs
 from spotyt.audio.covers import CoverFinder
 from spotyt.config import DEFAULT_THREADS, MAX_THREADS
 from spotyt.download.pool import download_sequential, download_threaded
-from spotyt.earlier import find_files, latest_liked_songs, open_playlist, read_enriched, read_export
+from spotyt.earlier import EarlierRuns, read_enriched
 from spotyt.errors import DamagedFile, FileError, SpotytError, YouTubeError
 from spotyt.locks import locked
 from spotyt.log import get_logger
 from spotyt.models import Playlist
 from spotyt.names import LIKED_SONGS
 from spotyt.remembered import lasting_options
-from spotyt.settings import Download, Export, Search
+from spotyt.settings import Download, Export, Search, Tags
+from spotyt.spotify.details import add_details
 from spotyt.spotify.finder import PlaylistFinder
 from spotyt.spotify.playlists import get_playlists
 from spotyt.spotify.tracks import get_liked_songs, get_playlist_tracks, liked_songs_path
 from spotyt.store import file_version, remove_temp_files, save_tracks
+from spotyt.upkeep import Upkeep
 from spotyt.youtube.matching import (keep_earlier, match_sequential, match_threaded, search_again, update_videos,
                                      without_video)
 from spotyt.youtube.playlists import add_videos, create_playlist, get_video_ids
 
 logger = get_logger("pipeline")
 
-class Pipeline:
+class Pipeline(EarlierRuns, Upkeep):
     """
     Logs in when a step first needs it. A playlist is chosen by its name (or a part of it), URL, ID,
     or number in playlists(). The files are named after what was asked for, so ask the same way to continue.
@@ -38,19 +38,21 @@ class Pipeline:
     search: other settings for the search, such as Search(length_difference=10)
     export: other settings for reading Spotify's lists, such as Export(tries=1)
     download: other settings for the downloads, such as Download(quality="192K")
+    tags: other settings for the tags, such as Tags(clean_titles=False)
     covers: a CoverFinder with other sizes or sources, such as CoverFinder(sizes=(300,))
     login_folder: where the Spotify and YouTube logins are saved. Default: ~/.spotyt
     on_other_options(playlist, changes): called if the playlist has songs made with other options, see remembered.py. Returns
         "new" (only new songs get the new ones), "same" (use the earlier ones) or "stop". Without it: "new", with a warning
     """
     def __init__(self, output_dir=".", threads=DEFAULT_THREADS, covers=None, search=None, download=None, login_folder=None,
-                 on_other_options=None, export=None):
+                 on_other_options=None, export=None, tags=None):
         if not 0 <= threads <= MAX_THREADS:
             raise ValueError(f"threads must be between 0 and {MAX_THREADS}")
         self.folder = Path(output_dir).expanduser().resolve()
         self.threads = threads
         self.covers = covers or CoverFinder()
         self.export_settings, self.search_settings, self.download_settings = export or Export(), search or Search(), download or Download()
+        self.tag_settings = tags or Tags()
         self.login_folder = Path(login_folder).expanduser().resolve() if login_folder else None
         self.on_other_options = on_other_options
         self._finder = PlaylistFinder(self.folder, lambda: get_playlists(self._spotify))
@@ -85,7 +87,7 @@ class Pipeline:
         Returns the Playlist and the counts of download()
         """
         if fresh:  # asks before the search, not after it
-            with lasting_options(self, Playlist(self.name_of(playlist), self.folder), "download", "covers"):
+            with lasting_options(self, Playlist(self.name_of(playlist), self.folder), "download", "tags", "covers"):
                 return self._run(None, lambda: self.export(playlist))
         return self._run(self.earlier_run(playlist), lambda: self.export(playlist))
 
@@ -171,30 +173,14 @@ class Pipeline:
             playlist.songs_folder.mkdir(parents=True, exist_ok=True)
         except OSError as e:
             raise FileError(f"Failed to create the songs folder: {e}") from e
-        groups = ["download", "covers"] + ["search"] * any(song.get("search_failed") for song in playlist.songs)
+        groups = ["download", "tags", "covers"] + ["search"] * any(song.get("search_failed") for song in playlist.songs)
         with lasting_options(self, playlist, *groups), self._working_on(playlist), locked(playlist.songs_folder / "download"):
             target = {"output_dir": str(playlist.songs_folder), "json_path": str(playlist.enriched_file),
-                      "on_progress": on_progress, "covers": self.covers, "settings": self.download_settings}
+                      "on_progress": on_progress, "covers": self.covers, "settings": self.download_settings, "tags": self.tag_settings}
             search_again(playlist.songs, self._match)
             if self.threads:
                 return download_threaded(playlist.songs, max_workers=self.threads, **target)
             return download_sequential(playlist.songs, **target)
-
-    def update_covers(self, playlist, on_progress=None):
-        """
-        Gives songs that are already downloaded a bigger cover, if there is one. The music stays as it is.
-        on_progress(done, total, song, result) and the counts: {"updated", "kept", "failed", "missing"}, see audio/artwork.py
-        """
-        with lasting_options(self, playlist, "covers", ask=False), locked(playlist.songs_folder / "download"):
-            return replace_covers(playlist.songs, str(playlist.songs_folder), self.covers, on_progress)
-
-    def check(self, playlist, on_progress=None):
-        """
-        Looks for broken songs, and for those with another length than on Spotify (max_length_difference of the search).
-        Only looks, changes nothing. See check_songs() in audio/check.py for on_progress and the result
-        """
-        most = self.search_settings.max_length_difference
-        return check_songs(playlist.songs, str(playlist.songs_folder), self.threads, most, on_progress)
 
     def push(self, playlist, privacy="private", title=None):
         """
@@ -212,47 +198,6 @@ class Pipeline:
         added, left = add_videos(self._youtube, playlist_id, video_ids)
         return {"url": url, "added": added, "failed": len(video_ids) - added - left, "left": left,
                 "unmatched": len(playlist.songs) - len(video_ids)}
-
-    # Earlier runs
-
-    def load(self, playlist):
-        """A playlist from an earlier run, to continue with search(), download() or push()"""
-        name = self.name_of(playlist)
-        return self._load_enriched(name) or self._load_export(name)
-
-    def earlier_run(self, playlist):
-        """What run() would continue. Returns None if there is no usable earlier run"""
-        return self._load_enriched(self.name_of(playlist))
-
-    def earlier_liked_songs(self):
-        """What run_liked_songs() would continue: the latest run without a limit. Returns None if there is none"""
-        name = latest_liked_songs(self.folder, self._finder.names)
-        result = self._load_enriched(name) if name else None
-        if result and self._finder.names.owner(result.name) != LIKED_SONGS:
-            logger.warning(f"{result.name} was made by an earlier version. If its {len(result.songs)} songs are only a part "
-                           "of your liked songs (--limit), start again with --fresh")
-        return result
-
-    def load_export(self, playlist):
-        """Like load(), but without the videos, even if they were already searched"""
-        return self._load_export(self.name_of(playlist))
-
-    def _load_export(self, name):
-        return read_export(Playlist(name, self.folder))
-
-    def earlier_files(self, searched=True):
-        """The JSON files in out/ for open_file(), newest first. searched: with videos, otherwise as exported"""
-        return find_files(self.folder, searched)
-
-    def open_file(self, path, songs_folder=None):
-        """
-        A playlist from any JSON file of the export or the search. The search saves its result next to it.
-        songs_folder: where its MP3s are or should go. Default: the usual place
-        """
-        return open_playlist(path, self.folder, songs_folder)
-
-    def _load_enriched(self, name):
-        return read_enriched(Playlist(name, self.folder))
 
     # Helpers
 
@@ -284,6 +229,8 @@ class Pipeline:
         return match_sequential(tracks, self._youtube_music, self.search_settings)
 
     def _save_export(self, playlist, tracks):
+        if self.export_settings.details:
+            add_details(self._spotify, tracks, pause=self.export_settings.pause)
         with locked(playlist.enriched_file):
             save_tracks(tracks, str(playlist.export_file))
             playlist.version = file_version(playlist.enriched_file)

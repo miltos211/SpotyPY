@@ -20,11 +20,11 @@ def file_name(text):
     name = clean_name(text)
     return f"{name}_" if name.lower().endswith("-enriched") else name
 
-def _is_for_liked_songs(name):
+def is_for_liked_songs(name):
     return re.fullmatch(r"liked_songs_\d\d-\d\d-\d\d(_first_\d+)?", name, re.IGNORECASE)
 
 def _free_name(owners, name, playlist_id):
-    if not _is_for_liked_songs(name) and owners.get(file_key(name)) in (None, playlist_id):
+    if not is_for_liked_songs(name) and owners.get(file_key(name)) in (None, playlist_id):
         return name
     longer = f"{name}_{playlist_id}"
     names = chain([longer], (f"{longer}_{number}" for number in count(2)))

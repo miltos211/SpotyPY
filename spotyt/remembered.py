@@ -55,8 +55,9 @@ def _has_songs(playlist):
     return any(not file.name.startswith(".") for file in playlist.songs_folder.glob("*.mp3"))
 
 def _changes(playlist, settings, options):
-    """Songs of a playlist nothing is remembered about were made with the usual options: there were no others in the command"""
+    """What isn't remembered was as usual, or as it was before there was an option: there was nothing to choose in the command"""
     usual = _values({group: type(value)() for group, value in settings.items()}, options)
+    usual |= {option.name: option.before for option in options if option.before is not None}
     before, now = usual | remembered_options(playlist), _values(settings, options)
     return [Change(option, before[option.name], now[option.name]) for option in options if before[option.name] != now[option.name]]
 
@@ -64,14 +65,34 @@ def _go_back(pipeline, changes):
     """Gives the pipeline the values from before the changes"""
     for group in {change.option.group for change in changes}:
         settings = getattr(pipeline, GROUPS[group])
-        setattr(pipeline, GROUPS[group], _with(settings, [change for change in changes if change.option.group == group]))
+        setattr(pipeline, GROUPS[group], _with(settings, {change.option: change.before for change in changes if change.option.group == group}))
 
-def _with(settings, changes):
+def _with(settings, texts):
+    """texts: {Option: its value as it is written in the command}"""
     try:
-        values = {change.option.field: change.option.read(change.before) if change.option.read else change.before == "on" for change in changes}
+        values = {option.field: option.read(text) if option.read else text == "on" for option, text in texts.items()}
         return settings.changed(**values) if hasattr(settings, "changed") else replace(settings, **values)
     except ValueError as e:
         raise SpotytError(f"The options used before don't work anymore: {e}") from e
+
+def earlier_settings(playlist, group, settings):
+    """All that its songs may have been made with: the usual ones, those of versions without options, and the remembered ones"""
+    usual, known = type(settings)(), remembered_options(playlist)
+    options = options_of(group, lasting=True)
+    before = {option: option.before for option in options if option.before is not None}
+    return [usual, _with(usual, before), _with(usual, before | {option: known[option.name] for option in options if option.name in known})]
+
+def restore_options(playlist, values, group):
+    """values: what remembered_options() was. Only those of the group change"""
+    path = _file(playlist)
+    with locked(path, wait=10):
+        everything = _read_all(path)
+        known = everything.setdefault(file_key(playlist.enriched_file.name), {})
+        for option in options_of(group):
+            known.pop(option.name, None)
+            if option.name in values:
+                known[option.name] = values[option.name]
+        save_tracks(everything, str(path))
 
 @contextmanager
 def lasting_options(pipeline, playlist, *groups, ask=True):
@@ -92,6 +113,24 @@ def lasting_options(pipeline, playlist, *groups, ask=True):
     finally:
         for group, settings in before.items():
             setattr(pipeline, GROUPS[group], settings)
+
+@contextmanager
+def options_for_update(pipeline, playlist, group, preview=False):
+    """
+    Like lasting_options(), if the songs that are there get the new options too: they are remembered once that is done.
+    preview: remembers nothing
+    """
+    options, mine = options_of(group, lasting=True), getattr(pipeline, GROUPS[group])
+    changes = _changes(playlist, {group: mine}, options) if pipeline.on_other_options and _has_songs(playlist) else []
+    same = bool(changes) and _decide(pipeline, playlist, changes) == SAME
+    try:
+        if same:
+            _go_back(pipeline, changes)
+        yield
+        if not same and not preview:
+            _remember(playlist, _values({group: mine}, options))
+    finally:
+        setattr(pipeline, GROUPS[group], mine)
 
 def _decide(pipeline, playlist, changes):
     if pipeline.on_other_options is None:
