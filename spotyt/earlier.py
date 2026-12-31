@@ -1,10 +1,12 @@
 """The files of earlier runs: finding and reading them. Raises FileError."""
+import re
 from pathlib import Path
 
 from spotyt.config import OUT_FOLDER
 from spotyt.errors import DamagedFile, FileError
 from spotyt.log import get_logger
 from spotyt.models import Playlist
+from spotyt.names import LIKED_SONGS
 from spotyt.songs import load_songs
 from spotyt.store import file_version
 
@@ -16,6 +18,13 @@ def find_files(folder, searched=True):
     files = [file for pattern in ("*.json", "liked_songs_*/liked_songs_*.json") for file in out.glob(pattern)
              if file.stem.endswith("-enriched") == searched]
     return sorted(files, key=lambda file: file.stat().st_mtime, reverse=True)
+
+def latest_liked_songs(folder, names):
+    """The name of the latest run of all liked songs, from any day. None if there is none. names: PlaylistNames"""
+    files = [file for file in (folder / OUT_FOLDER).glob("liked_songs_*-enriched.json")
+             if re.fullmatch(r"liked_songs_\d\d-\d\d-\d\d-enriched\.json", file.name)
+             and names.owner(file.name.removesuffix("-enriched.json")) in (None, LIKED_SONGS)]
+    return max(files, key=lambda file: file.stat().st_mtime).name.removesuffix("-enriched.json") if files else None
 
 def open_playlist(path, folder, songs_folder=None):
     """See Pipeline.open_file()"""

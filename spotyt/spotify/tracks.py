@@ -6,30 +6,34 @@ from itertools import islice
 from spotyt.config import OUT_FOLDER
 from spotyt.errors import SpotifyError
 from spotyt.log import get_logger
-from spotyt.spotify.api import get_field, read_items
+from spotyt.settings import Export
+from spotyt.spotify.api import get_field, read_complete_list, read_items
 from spotyt.spotify.utils import extract_playlist_id
 
 logger = get_logger("spotify_tracks")
 
-def get_playlist_tracks(sp, playlist_input):
-    """All songs of a playlist (URL or ID). Raises SpotifyError"""
+def get_playlist_tracks(sp, playlist_input, tries=Export.tries):
+    """All songs of a playlist (URL or ID). tries: see read_complete_list(). Raises SpotifyError"""
     playlist_id = extract_playlist_id(playlist_input)
     if not playlist_id:
         raise SpotifyError("Invalid playlist input")
 
     logger.debug(f"Fetching tracks from playlist: playlist_id={playlist_id}")
-    tracks = list(read_items(sp.playlist_items, playlist_id, limit=100, what="items", convert=_read_track, hints={
+    tracks = read_complete_list(sp.playlist_items, playlist_id, limit=100, what="songs", tries=tries, convert=_read_track, hints={
         404: f"Playlist not found: {playlist_id}",
-        403: f"Access denied to playlist: {playlist_id} (may be private)"}))
+        403: f"Access denied to playlist: {playlist_id} (may be private)"})
     logger.info(f"Successfully fetched {len(tracks)} tracks from Spotify playlist")
     return tracks
 
-def get_liked_songs(sp, limit=None):
+def get_liked_songs(sp, limit=None, tries=Export.tries):
     """The user's liked songs, newest first: all, or only the first ones. Raises SpotifyError"""
     logger.debug("Fetching liked songs from Spotify library")
-    songs = read_items(sp.current_user_saved_tracks, limit=50, what="liked songs", convert=_read_track,  # 50 is Spotify's maximum
-                       hints={403: "Access denied to liked songs - check 'user-library-read' scope"})
-    tracks = list(islice(songs, max(limit, 0) if limit else None))
+    options = {"limit": 50, "what": "liked songs", "convert": _read_track,  # 50 is Spotify's maximum
+               "hints": {403: "Access denied to liked songs - check 'user-library-read' scope"}}
+    if limit:
+        tracks = list(islice(read_items(sp.current_user_saved_tracks, **options), max(limit, 0)))
+    else:
+        tracks = read_complete_list(sp.current_user_saved_tracks, tries=tries, **options)
     logger.info(f"Successfully fetched {len(tracks)} liked songs from Spotify")
     return tracks
 

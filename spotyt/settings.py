@@ -3,11 +3,17 @@ import math
 import re
 from dataclasses import dataclass
 
+EXPLICIT = ("same", "prefer", "any")
+
 def _check_number(name, value, least=0, most=math.inf):
     is_number = isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
     if not is_number or not least <= value <= most:
         limits = f"{least} or more" if most == math.inf else f"between {least} and {most}"
         raise ValueError(f"{name} must be a number, {limits}")
+
+def _check_count(name, value, least=0):
+    if type(value) is not int or value < least:
+        raise ValueError(f"{name} must be a whole number, {least} or more")
 
 def _check_range(name, value):
     if not isinstance(value, (tuple, list)) or len(value) != 2:
@@ -16,37 +22,36 @@ def _check_range(name, value):
     _check_number(f"The longest {name}", value[1], value[0])
 
 @dataclass(frozen=True)
+class Export:
+    """options.py says what each one does. The values are checked here"""
+    tries: int = 2
+
+    def __post_init__(self):
+        _check_count("tries", self.tries, 1)
+
+@dataclass(frozen=True)
 class Search:
-    """
-    length_difference: seconds. A video with another title or artist name has to be this close to the song's length
-    candidates: how many of the songs found are compared. Later ones, and normal videos, have to fit in every way
-    pause: seconds between two searches, also with several threads
-    """
+    """options.py says what each one does. The values are checked here"""
     length_difference: float = 5
+    max_length_difference: float | None = 30
+    explicit: str = "same"
     candidates: int = 5  # YouTube sorts them, so later ones are rarely better
+    warn_after_empty: int = 10
     pause: float = 0.1
 
     def __post_init__(self):
         _check_number("length_difference", self.length_difference)
         _check_number("pause", self.pause)
-        if type(self.candidates) is not int or self.candidates < 1:
-            raise ValueError("candidates must be a whole number, 1 or more")
+        if self.max_length_difference is not None:
+            _check_number("max_length_difference", self.max_length_difference)
+        if self.explicit not in EXPLICIT:
+            raise ValueError(f"explicit must be one of: {', '.join(EXPLICIT)}")
+        _check_count("candidates", self.candidates, 1)
+        _check_count("warn_after_empty", self.warn_after_empty)
 
 @dataclass(frozen=True)
 class Download:
-    """
-    quality: of the MP3s, from 0 (best) to 10 (smallest files), or a bitrate such as "192K"
-    speed_limit: MB per second for each song, or None for no limit
-    sleep: (shortest, longest) wait before each download, in seconds
-    timeout: seconds for one download, with its wait
-    lyrics_fallback: if the video doesn't work, look for a lyrics video of the song
-    lyrics_timeout: seconds for each search for a lyrics video. There are up to four per song
-    pace: (shortest, longest) time between the starts of two songs, in seconds, for all threads together. None for no limit
-    free_songs: how many songs start faster than that, a few seconds apart. Ends early if YouTube blocks us
-    pauses: seconds everything waits after a block. If it happens again soon, the next one is used. After the last one the run stops
-    retry_every: seconds. Instead of stopping, wait this long after the last pause and try one song, until YouTube lets us in again.
-        None to stop
-    """
+    """options.py says what each one does. The values are checked here"""
     quality: int | str = 0
     speed_limit: float | None = 1
     sleep: tuple = (5, 15)
@@ -70,8 +75,7 @@ class Download:
         _check_number("lyrics_timeout", self.lyrics_timeout, 1)
         if self.pace is not None:
             _check_range("pace", self.pace)
-        if type(self.free_songs) is not int or self.free_songs < 0:
-            raise ValueError("free_songs must be a whole number, 0 or more")
+        _check_count("free_songs", self.free_songs)
         if not isinstance(self.pauses, (tuple, list)):
             raise ValueError("pauses must be a list of seconds")
         for pause in self.pauses:

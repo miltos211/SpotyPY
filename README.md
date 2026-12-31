@@ -127,35 +127,59 @@ pipeline.update_covers(pipeline.load("My Playlist"))
 cover = CoverFinder(sizes=(300,)).find(song)      # one song of playlist.songs. None if there is no cover
 ```
 
-### Settings for searching, downloading and logins
+### Options
 
-Everything is optional. These are the usual values:
+`spotyt options` explains everything you can change, `spotyt options "My Playlist"` also shows what a playlist was made with.
+Write them behind the command, or use the same names in Python:
+
+```bash
+spotyt run "My Playlist" --quality 192K --no-lyrics-fallback
+```
 
 ```python
-from spotyt import Download, Pipeline, Search
+from spotyt import CoverFinder, Download, Pipeline, Search
 
 pipeline = Pipeline(
-    search=Search(
-        length_difference=5,    # seconds a video can be longer or shorter and still count as the same length
-        candidates=5,           # how many songs found are compared. Later ones have to fit in every way
-        pause=0.1),             # seconds between searches
-    download=Download(
-        quality=0,              # MP3 quality from 0 (best) to 10 (smallest files), or a bitrate such as "192K"
-        speed_limit=1,          # MB per second for each song, None for no limit
-        sleep=(5, 15),          # random wait before each download, in seconds
-        timeout=300,            # seconds for one download, with its wait
-        lyrics_fallback=True,   # look for a lyrics video if the video doesn't work
-        lyrics_timeout=30,      # seconds for each search for one
-        pace=(10, 20),          # random time between the starts of two songs, for all threads together. None for no limit
-        free_songs=50,          # the first songs of a run start faster, a few seconds apart
-        pauses=(120, 300, 900), # seconds everything waits when YouTube blocks us, longer each time. Then the run stops
-        retry_every=None),      # seconds, such as 3600: don't stop, but try one song this often until it works again
-    login_folder="~/.spotyt")   # where the logins are saved
+    search=Search(length_difference=10),
+    download=Download(quality="192K", lyrics_fallback=False, speed_limit=None),   # None is "none" in the command
+    covers=CoverFinder(sizes=(640, 300)),
+    login_folder="~/.spotyt")                                                     # where the logins are saved
 ```
+
+<!-- options: made by python -m tests.support.readme -->
+| Option | Default | What it does |
+| --- | --- | --- |
+| `--export-tries` | 2 | How often Spotify's list is read if it says there are more songs than it sent. 1 only warns |
+| `--length-difference`* | 5 | How much longer or shorter a video with another title or artist name can be than the song |
+| `--max-length-difference`* | 30 | Never use a video that is longer or shorter than the song by more than this, even if its name fits. none allows any length |
+| `--explicit`* | same | If there is a clean and an explicit version. same takes the one Spotify has, prefer the explicit one if there is one, any doesn't care |
+| `--candidates`* | 5 | How many of the songs found are compared. Later ones, and normal videos, have to fit in every way |
+| `--warn-after-empty` | 10 | Warn if this many searches in a row find no official song at all. Then YouTube Music probably changed something. 0 never warns |
+| `--search-pause` | 0.1 | Wait between two searches, also with several threads |
+| `--quality`* | 0 | Of the MP3s, from 0 (best) to 10 (smallest files), or a bitrate such as 192K |
+| `--lyrics-fallback`* | on | If the video doesn't work, look for a lyrics video of the song |
+| `--lyrics-timeout` | 30 | For each search for a lyrics video. There are up to four per song |
+| `--speed-limit` | 1 | MB per second for each song, or none |
+| `--sleep` | 5-15 | Random wait before each download |
+| `--timeout` | 300 | For one download, with its wait |
+| `--pace` | 10-20 | Random time between the starts of two songs, for all threads together, or none |
+| `--free-songs` | 50 | How many songs start faster than that. Ends early if YouTube blocks us |
+| `--pauses` | 120,300,900 | How long everything waits when YouTube blocks us, longer each time. After the last one the run stops |
+| `--retry-every` | none | Instead of stopping then, try one song this often until it works, or none. --keep-trying is the same as 3600 |
+| `--cover-sizes`* | original,640,300 | Widths in pixels, tried in this order. Spotify has original, 640, 300 and 64 |
+| `--cover-sources`* | spotify,youtube | Tried in this order. spotify has the album cover, youtube the picture of the video |
+| `--youtube-cover-sizes`* | 640,300 | Like cover-sizes, for pictures from YouTube. Usually the same without the original |
+| `--cover-retries` | 3 | How often a cover is tried if the connection fails |
+| `--cover-timeout` | 15 | Wait for an answer about a cover |
+<!-- end of options -->
+
+The options with a * change how the songs turn out, so `spotyt` remembers them for each playlist (in `out/.options`). If you use
+others later, it asks before it does anything, because new songs wouldn't match the ones you have. To answer in advance, for example in
+scripts: `--same-options` uses the ones from last time, `--yes` the new ones. In Python, `Pipeline(on_other_options=...)` decides.
 
 - Shorter waits and higher speeds make it more likely that YouTube blocks you
 - Songs that are already downloaded stay as they are, also with another `quality`
-- Other search settings only change something after a new search: `pipeline.run("My Playlist", fresh=True)`
+- Other search options only change something after a new search: `spotyt run "My Playlist" --fresh`
 
 ## 🔧 Advanced Configuration
 

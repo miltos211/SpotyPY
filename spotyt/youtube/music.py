@@ -16,6 +16,7 @@ logger = get_logger("music")
 
 rate_limit_lock = threading.Lock()
 last_request_time = 0
+empty_in_a_row = 0  # searches for songs that found none
 
 def connect_youtube_music() -> "YTMusic":
     """
@@ -42,11 +43,16 @@ def connect_youtube_music() -> "YTMusic":
     except Exception as e:
         raise YouTubeError(f"Can't reach YouTube Music: {e}") from e
 
-def search_music(yt: "YTMusic", query: str, max_results: int = Search.candidates, pause: float = Search.pause) -> List[Dict[str, Any]]:
-    """Search for songs, or for anything if there are none. pause: see _request(). Raises YouTubeError if the search fails"""
+def search_music(yt: "YTMusic", query: str, max_results: int = Search.candidates, pause: float = Search.pause,
+                 warn_after_empty: int = Search.warn_after_empty) -> List[Dict[str, Any]]:
+    """
+    Search for songs, or for anything if there are none. pause: see _request(). warn_after_empty: see options.py.
+    Raises YouTubeError if the search fails
+    """
     try:
         # Songs are more accurate than videos
         results = _request(yt.search, query, pause, filter="songs", limit=max_results)
+        _count_empty(results, warn_after_empty)
         if not results:
             logger.debug(f"No songs found for '{query}', trying general search")
             results = _request(yt.search, query, pause, limit=max_results)
@@ -60,6 +66,16 @@ def search_music(yt: "YTMusic", query: str, max_results: int = Search.candidates
         if not query.strip():
             logger.warning("Empty search query provided")
         raise YouTubeError(f"YouTube Music search failed for '{query}': {type(e).__name__}: {e}") from e
+
+def _count_empty(results, warn_after):
+    """An outdated ytmusicapi can find nothing without any error. All threads count together"""
+    global empty_in_a_row
+    with rate_limit_lock:
+        empty_in_a_row = 0 if results else empty_in_a_row + 1
+        warn = empty_in_a_row and empty_in_a_row == warn_after
+    if warn:
+        logger.warning(f"{warn_after} searches in a row found no official song. If these aren't rare songs, YouTube Music probably changed "
+                       "something. Stop and try: pip install -U ytmusicapi")
 
 def search_videos(yt: "YTMusic", query: str, max_results: int = Search.candidates, pause: float = Search.pause) -> List[Dict[str, Any]]:
     """Search only for normal videos, which anyone can upload. Raises YouTubeError if the search fails"""

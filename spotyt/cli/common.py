@@ -4,6 +4,14 @@ from spotyt.log import get_logger
 
 logger = get_logger("spotyt")
 
+def ask_choice(question, choices, default=None):
+    """The text is part of input(), so it isn't mixed with the log messages"""
+    while True:
+        answer = input(question).strip().lower() or default
+        if answer in choices:
+            return answer
+        logger.warning("Please choose one of the options")
+
 def describe_error(error):
     """The message to show when something stops"""
     return str(error) if isinstance(error, SpotytError) else f"Unexpected error: {error}"
@@ -30,6 +38,18 @@ def show_covers(counts):
     if counts["failed"]:
         logger.warning(f"Without a cover: {counts['failed']}")
     return not counts["failed"]
+
+def show_checked_song(done, total, song, result, explanation):
+    if result in ("broken", "wrong_length"):
+        logger.warning(f"{song['spotify']['name']} by {', '.join(song['spotify'].get('artists') or [])}: {result.replace('_', ' ')}, {explanation}")
+    if done % 100 == 0 or done == total:
+        logger.info(f"Checked {done} of {total}")
+
+def show_check(results):
+    """Returns False if there are bad songs"""
+    counts = {result: len(songs) for result, songs in results.items()}
+    logger.info(f"Fine: {counts['fine']}, broken: {counts['broken']}, wrong length: {counts['wrong_length']}, not downloaded: {counts['missing']}")
+    return not counts["broken"] and not counts["wrong_length"]
 
 def show_push(result):
     """Returns False if videos are missing because of the quota, or if none were added"""

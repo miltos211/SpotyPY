@@ -1,0 +1,103 @@
+"""Remembers which options the songs of a playlist were made with, and notices if a run uses others."""
+from contextlib import contextmanager
+from dataclasses import dataclass, replace
+
+from spotyt.errors import FileError, SpotytError
+from spotyt.locks import locked
+from spotyt.log import get_logger
+from spotyt.options import GROUPS, Option, as_text, options_of
+from spotyt.recognize import file_key
+from spotyt.store import load_tracks, save_tracks
+
+logger = get_logger("options")
+
+# What Pipeline's on_other_options can answer
+NEW, SAME, STOP = "new", "same", "stop"
+
+@dataclass(frozen=True)
+class Change:
+    """An option with another value than last time. before and now: as they are written in the command"""
+    option: Option
+    before: str
+    now: str
+
+    def __str__(self):
+        return f"{self.option.name}: {self.before} -> {self.now}"
+
+def _file(playlist):
+    return playlist.enriched_file.with_name(".options")
+
+def _read_all(path):
+    if path.exists():
+        try:
+            return {name: dict(values) for name, values in load_tracks(str(path)).items()}
+        except (FileError, AttributeError, TypeError, ValueError) as e:
+            logger.warning(f"Ignoring {path}, it is damaged: {e}")
+    return {}
+
+def remembered_options(playlist):
+    """{name: text} of the options its songs were made with. Empty if it is unknown"""
+    return _read_all(_file(playlist)).get(file_key(playlist.enriched_file.name), {})
+
+def _remember(playlist, values):
+    path = _file(playlist)
+    with locked(path, wait=10):
+        everything = _read_all(path)
+        known = everything.setdefault(file_key(playlist.enriched_file.name), {})
+        if any(known.get(name) != value for name, value in values.items()):
+            known.update(values)
+            save_tracks(everything, str(path))
+
+def _values(settings, options):
+    return {option.name: as_text(option, getattr(settings[option.group], option.field)) for option in options}
+
+def _has_songs(playlist):
+    return any(not file.name.startswith(".") for file in playlist.songs_folder.glob("*.mp3"))
+
+def _changes(playlist, settings, options):
+    """Songs of a playlist nothing is remembered about were made with the usual options: there were no others in the command"""
+    usual = _values({group: type(value)() for group, value in settings.items()}, options)
+    before, now = usual | remembered_options(playlist), _values(settings, options)
+    return [Change(option, before[option.name], now[option.name]) for option in options if before[option.name] != now[option.name]]
+
+def _go_back(pipeline, changes):
+    """Gives the pipeline the values from before the changes"""
+    for group in {change.option.group for change in changes}:
+        settings = getattr(pipeline, GROUPS[group])
+        setattr(pipeline, GROUPS[group], _with(settings, [change for change in changes if change.option.group == group]))
+
+def _with(settings, changes):
+    try:
+        values = {change.option.field: change.option.read(change.before) if change.option.read else change.before == "on" for change in changes}
+        return settings.changed(**values) if hasattr(settings, "changed") else replace(settings, **values)
+    except ValueError as e:
+        raise SpotytError(f"The options used before don't work anymore: {e}") from e
+
+@contextmanager
+def lasting_options(pipeline, playlist, *groups, ask=True):
+    """
+    Remembers the options of these groups for the playlist. If it has songs that were made with others, on_other_options of the
+    pipeline decides. With its answer "same" the pipeline has the earlier options until this ends.
+    ask: False if all songs get the new ones anyway
+    """
+    options, before = options_of(*groups, lasting=True), {group: getattr(pipeline, GROUPS[group]) for group in groups}
+    changes = _changes(playlist, before, options) if ask and _has_songs(playlist) else []
+    answer = _decide(pipeline, playlist, changes) if changes else NEW
+    try:
+        if answer == SAME:
+            _go_back(pipeline, changes)
+        elif playlist.songs or _has_songs(playlist):  # otherwise nothing was exported yet
+            _remember(playlist, _values(before, options))
+        yield
+    finally:
+        for group, settings in before.items():
+            setattr(pipeline, GROUPS[group], settings)
+
+def _decide(pipeline, playlist, changes):
+    if pipeline.on_other_options is None:
+        logger.warning(f"{playlist.name} has songs made with other options ({'; '.join(map(str, changes))}). They stay as they are")
+        return NEW
+    answer = pipeline.on_other_options(playlist, changes)
+    if answer not in (NEW, SAME):
+        raise SpotytError("Stopped, nothing was changed")
+    return answer

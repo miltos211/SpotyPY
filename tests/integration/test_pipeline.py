@@ -64,7 +64,7 @@ def pushed(monkeypatch):
 
 
 def files(folder):
-    return sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file() and p.name != ".playlists")
+    return sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file() and p.name not in (".playlists", ".options"))
 
 
 def test_run(pipe, music, ytdlp_command, capsys):

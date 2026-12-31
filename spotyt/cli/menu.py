@@ -1,5 +1,6 @@
 """The menu of the spotyt command: asks what to do, then lets Pipeline do it. Can be removed without affecting the rest."""
-from spotyt.cli.common import describe_error, show_downloads, show_playlists, show_push
+from spotyt.cli.common import ask_choice, describe_error, show_downloads, show_playlists, show_push
+from spotyt.cli.options import ask_about_options
 from spotyt.config import MAX_THREADS
 from spotyt.errors import SpotytError
 from spotyt.log import get_logger
@@ -34,6 +35,7 @@ Who can see it (Enter for private): """
 
 def run_menu(pipeline):
     """Returns when the user chooses Exit. A step that fails leads back to the menu"""
+    pipeline.on_other_options = ask_about_options
     actions = {"1": run_everything, "2": continue_run, "3": show_my_playlists, "4": run_one_step, "5": create_youtube_playlist}
     while True:
         try:
@@ -46,14 +48,7 @@ def run_menu(pipeline):
         except SpotytError as e:
             logger.error(describe_error(e))
 
-# Questions. The text is part of input(), so it isn't mixed with the log messages
-
-def ask_choice(question, choices, default=None):
-    while True:
-        answer = input(question).strip().lower() or default
-        if answer in choices:
-            return answer
-        logger.warning("Please choose one of the options")
+# Questions
 
 def ask_yes(question, default):
     return ask_choice(f"{question} ({'Y/n' if default == 'y' else 'y/N'}): ", ["y", "yes", "n", "no"], default) in ("y", "yes")

@@ -95,10 +95,10 @@ def test_two_exports_at_the_same_time(library, monkeypatch):
     pipe = library("A B", "A/B")
     other, get_tracks = Pipeline(pipe.folder), load("pipeline").get_playlist_tracks
 
-    def meanwhile(sp, playlist_id):
+    def meanwhile(sp, playlist_id, *tries):
         if playlist_id.startswith("1"):
             other.search(other.export(2))
-        return get_tracks(sp, playlist_id)
+        return get_tracks(sp, playlist_id, *tries)
     monkeypatch.setattr(load("pipeline"), "get_playlist_tracks", meanwhile)
     pipe.search(pipe.export(1))
     assert len(pipe.earlier_files()) == 2 and [song([pipe.load(n)]) for n in (1, 2)] == ["Song 1", "Song 2"]

@@ -257,3 +257,32 @@ class TestAuth:
     def test_login_error_during_a_request_stays_one(self):
         with pytest.raises(LoginError):
             playlists.get_playlists(FakeSpotify(failure=LoginError("no login")))
+
+
+class Forgetful(FakeSpotify):
+    """Says there are more songs than it sends, for the first lists"""
+    def __init__(self, items, incomplete):
+        super().__init__(items)
+        self.lists, self.incomplete = 0, incomplete
+
+    def _page(self, limit, offset):
+        self.lists += offset == 0
+        every = self.items
+        self.items = every[:-1] if self.lists <= self.incomplete else every
+        page = {**super()._page(limit, offset), "total": len(every)}
+        self.items = every
+        return page
+
+
+@pytest.mark.parametrize("incomplete, tries, lists, songs, warnings", [(0, 2, 1, 120, 0), (1, 2, 2, 120, 1), (5, 2, 2, 119, 2), (5, 1, 1, 119, 1)])
+def test_incomplete_list_is_read_again(caplog, incomplete, tries, lists, songs, warnings):
+    sp = Forgetful([spotify_item(n) for n in range(120)], incomplete)
+    assert len(tracks.get_liked_songs(sp, tries=tries)) == songs
+    assert sp.lists == lists and caplog.text.count("119 of 120 liked songs") == warnings
+    sp.lists = 0
+    assert len(tracks.get_playlist_tracks(sp, ID, tries)) == songs
+
+
+def test_removed_songs_are_not_missing(caplog):
+    sp = Forgetful([spotify_item(1), {"track": None}, None], 0)
+    assert len(tracks.get_liked_songs(sp)) == 1 and sp.lists == 1 and "Spotify sent" not in caplog.text

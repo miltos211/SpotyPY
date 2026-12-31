@@ -12,7 +12,7 @@ from spotyt.recognize import recording_id
 from spotyt.settings import Search
 from spotyt.store import get_download_state
 from spotyt.threads import as_finished, worker_pool
-from spotyt.youtube.candidates import best_video, certain_video, doubts, is_recording
+from spotyt.youtube.candidates import best_video, certain_video, doubts, is_recording, is_too_different, other_explicit
 from spotyt.youtube.music import search_isrc, search_music, search_videos
 
 if TYPE_CHECKING:  # loaded late, see Pipeline
@@ -102,29 +102,52 @@ def _find_video(yt, query, track, settings):
     Returns the video or None, how it was found, and how many were compared. If the best song is doubtful, its ISRC or a
     normal video can be better. With one doubt it is still used if there is nothing certain, with more it isn't
     """
-    difference = settings.length_difference
-    songs = _with_id(search_music(yt, query, settings.candidates, settings.pause))
-    best = best_video(track, songs[:settings.candidates], difference)
-    against = doubts(track, best, difference) if best else []
+    songs = _with_id(search_music(yt, query, settings.candidates, settings.pause, settings.warn_after_empty))
+    best, against = _best_song(track, songs, settings)
     if best and not against:
-        return best, "song", len(songs)
-    certain = certain_video(track, songs, difference)
-    if certain:
-        return certain, "song", len(songs)
-    exact = _with_id(search_isrc(yt, track["isrc"], settings.pause))[:1] if track.get("isrc") else []
-    if exact and is_recording(track, exact[0], difference):
-        return exact[0], "isrc", len(songs) + 1
+        other = _other_version(yt, track, best, settings)
+        return (other, "isrc", len(songs) + 1) if other else (best, "song", len(songs))
+    exact = _exact_recording(yt, track, settings)
+    if exact:
+        return exact, "isrc", len(songs) + 1
     videos = _with_id(search_videos(yt, query, settings.candidates, settings.pause))
-    compared = len(songs) + len(exact) + len(videos)
-    certain = certain_video(track, videos, difference)
+    compared = len(songs) + len(videos)
+    certain = certain_video(track, videos, settings.length_difference, settings.explicit)
     if certain:
         return certain, "video", compared
     return (best if len(against) == 1 else None), "song", compared
 
+def _best_song(track, songs, settings):
+    """Returns the song or None, and what speaks against it"""
+    difference, first = settings.length_difference, songs[:settings.candidates]
+    possible = [song for song in first if not is_too_different(track, song, settings.max_length_difference)]
+    best = best_video(track, possible, difference, settings.explicit)
+    against = doubts(track, best, difference) if best else []
+    certain = None if best and not against else certain_video(track, songs, difference, settings.explicit)
+    return (certain, []) if certain else (best, against)
+
+def _exact_recording(yt, track, settings):
+    exact = _with_id(search_isrc(yt, track["isrc"], settings.pause))[:1] if track.get("isrc") else []
+    return exact[0] if exact and is_recording(track, exact[0], settings.length_difference) else None
+
+def _other_version(yt, track, best, settings):
+    """
+    If the song that was found is the clean version instead of the explicit one, or the other way round: the right one,
+    or None. An ISRC belongs to the version Spotify has, so it doesn't help to find an explicit one that Spotify doesn't have
+    """
+    if not other_explicit(track, best, settings.explicit) or (settings.explicit == "prefer" and not track.get("explicit")):
+        return None
+    try:
+        exact = _exact_recording(yt, track, settings)
+    except YouTubeError as e:
+        logger.debug(f"Keeping the song that was found: {e}")
+        return None
+    return exact if exact and not other_explicit(track, exact, settings.explicit) else None
+
 def _match_details(track, video, found_by, settings):
     """Saved with the video, so that doubtful ones can be found later. An ISRC belongs to one recording, so it leaves no doubts"""
     against = [] if found_by == "isrc" else doubts(track, video, settings.length_difference)
-    return {"found_by": found_by, "duration_seconds": video.get("duration_seconds"), "doubts": against}
+    return {"found_by": found_by, "duration_seconds": video.get("duration_seconds"), "explicit": video.get("isExplicit"), "doubts": against}
 
 def match_track(yt: "YTMusic", track: Dict[str, Any], index: int, total: int, settings: Search = Search()) -> Dict[str, Any]:
     """Find the video for one track (thread-safe). Raises YouTubeError if the search fails"""

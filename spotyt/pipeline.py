@@ -1,22 +1,23 @@
 """The whole pipeline: every step, and which files it uses. Raises SpotytError."""
 import os
-import re
 from contextlib import contextmanager
 from dataclasses import replace
 from functools import cached_property
 from pathlib import Path
 
 from spotyt.audio.artwork import replace_covers
+from spotyt.audio.check import check_songs
 from spotyt.audio.covers import CoverFinder
-from spotyt.config import DEFAULT_THREADS, MAX_THREADS, OUT_FOLDER
+from spotyt.config import DEFAULT_THREADS, MAX_THREADS
 from spotyt.download.pool import download_sequential, download_threaded
-from spotyt.earlier import find_files, open_playlist, read_enriched, read_export
+from spotyt.earlier import find_files, latest_liked_songs, open_playlist, read_enriched, read_export
 from spotyt.errors import DamagedFile, FileError, SpotytError, YouTubeError
 from spotyt.locks import locked
 from spotyt.log import get_logger
 from spotyt.models import Playlist
 from spotyt.names import LIKED_SONGS
-from spotyt.settings import Download, Search
+from spotyt.remembered import lasting_options
+from spotyt.settings import Download, Export, Search
 from spotyt.spotify.finder import PlaylistFinder
 from spotyt.spotify.playlists import get_playlists
 from spotyt.spotify.tracks import get_liked_songs, get_playlist_tracks, liked_songs_path
@@ -35,18 +36,23 @@ class Pipeline:
     output_dir: gets the folders out/ and songs/
     threads: songs handled at the same time, 0 means one by one
     search: other settings for the search, such as Search(length_difference=10)
+    export: other settings for reading Spotify's lists, such as Export(tries=1)
     download: other settings for the downloads, such as Download(quality="192K")
     covers: a CoverFinder with other sizes or sources, such as CoverFinder(sizes=(300,))
     login_folder: where the Spotify and YouTube logins are saved. Default: ~/.spotyt
+    on_other_options(playlist, changes): called if the playlist has songs made with other options, see remembered.py. Returns
+        "new" (only new songs get the new ones), "same" (use the earlier ones) or "stop". Without it: "new", with a warning
     """
-    def __init__(self, output_dir=".", threads=DEFAULT_THREADS, covers=None, search=None, download=None, login_folder=None):
+    def __init__(self, output_dir=".", threads=DEFAULT_THREADS, covers=None, search=None, download=None, login_folder=None,
+                 on_other_options=None, export=None):
         if not 0 <= threads <= MAX_THREADS:
             raise ValueError(f"threads must be between 0 and {MAX_THREADS}")
         self.folder = Path(output_dir).expanduser().resolve()
         self.threads = threads
         self.covers = covers or CoverFinder()
-        self.search_settings, self.download_settings = search or Search(), download or Download()
+        self.export_settings, self.search_settings, self.download_settings = export or Export(), search or Search(), download or Download()
         self.login_folder = Path(login_folder).expanduser().resolve() if login_folder else None
+        self.on_other_options = on_other_options
         self._finder = PlaylistFinder(self.folder, lambda: get_playlists(self._spotify))
 
     # Loaded when they are needed: the libraries of Spotify and Google take longer to start than everything else together
@@ -78,8 +84,10 @@ class Pipeline:
         since then. fresh: export and search again. Songs already downloaded are always kept.
         Returns the Playlist and the counts of download()
         """
-        earlier = None if fresh else self.earlier_run(playlist)
-        return self._run(earlier, lambda: self.export(playlist))
+        if fresh:  # asks before the search, not after it
+            with lasting_options(self, Playlist(self.name_of(playlist), self.folder), "download", "covers"):
+                return self._run(None, lambda: self.export(playlist))
+        return self._run(self.earlier_run(playlist), lambda: self.export(playlist))
 
     def run_liked_songs(self, limit=None, fresh=False):
         """Like run(). Continues the latest run from any day, unless there is a limit"""
@@ -105,14 +113,14 @@ class Pipeline:
     def export(self, playlist):
         """Step 1: save the songs of a Spotify playlist. Returns a Playlist"""
         with self._finder.new_export(playlist) as (name, playlist_id):
-            return self._save_export(Playlist(name, self.folder), get_playlist_tracks(self._spotify, playlist_id))
+            return self._save_export(Playlist(name, self.folder), get_playlist_tracks(self._spotify, playlist_id, self.export_settings.tries))
 
     def export_liked_songs(self, limit=None):
         """Step 1 for the liked songs, newest first. limit: only the first ones, in files of their own"""
         name = os.path.basename(liked_songs_path()[0]) + (f"_first_{limit}" if limit else "")
         if self._finder.names.owner(name) not in (None, LIKED_SONGS):
             raise SpotytError(f"The files called {name} belong to a playlist with that name. Move or rename them first")
-        result = self._save_export(Playlist(name, self.folder), get_liked_songs(self._spotify, limit=limit))
+        result = self._save_export(Playlist(name, self.folder), get_liked_songs(self._spotify, limit, self.export_settings.tries))
         if not limit:
             self._finder.names.remember(name, LIKED_SONGS)
         return result
@@ -126,7 +134,7 @@ class Pipeline:
         if not playlist.songs:
             raise SpotytError(f"No songs in {playlist.name}")
         tracks = [song.get("spotify", song) for song in playlist.songs]
-        with self._working_on(playlist):
+        with self._working_on(playlist), lasting_options(self, playlist, "search", ask=False):
             songs = self._match(tracks)
             if all(song.get("search_failed") for song in songs):
                 raise YouTubeError("YouTube Music answered none of the searches. Nothing was changed, try again later")
@@ -143,7 +151,7 @@ class Pipeline:
         """
         self._check_searched(playlist)
         missing = without_video(playlist.songs)
-        with self._working_on(playlist):
+        with lasting_options(self, playlist, *["search"] * bool(missing)), self._working_on(playlist):
             if missing:
                 update_videos(missing, self._match)
                 save_tracks(playlist.songs, str(playlist.enriched_file))
@@ -163,9 +171,10 @@ class Pipeline:
             playlist.songs_folder.mkdir(parents=True, exist_ok=True)
         except OSError as e:
             raise FileError(f"Failed to create the songs folder: {e}") from e
-        target = {"output_dir": str(playlist.songs_folder), "json_path": str(playlist.enriched_file),
-                  "on_progress": on_progress, "covers": self.covers, "settings": self.download_settings}
-        with self._working_on(playlist), locked(playlist.songs_folder / "download"):
+        groups = ["download", "covers"] + ["search"] * any(song.get("search_failed") for song in playlist.songs)
+        with lasting_options(self, playlist, *groups), self._working_on(playlist), locked(playlist.songs_folder / "download"):
+            target = {"output_dir": str(playlist.songs_folder), "json_path": str(playlist.enriched_file),
+                      "on_progress": on_progress, "covers": self.covers, "settings": self.download_settings}
             search_again(playlist.songs, self._match)
             if self.threads:
                 return download_threaded(playlist.songs, max_workers=self.threads, **target)
@@ -176,8 +185,16 @@ class Pipeline:
         Gives songs that are already downloaded a bigger cover, if there is one. The music stays as it is.
         on_progress(done, total, song, result) and the counts: {"updated", "kept", "failed", "missing"}, see audio/artwork.py
         """
-        with locked(playlist.songs_folder / "download"):
+        with lasting_options(self, playlist, "covers", ask=False), locked(playlist.songs_folder / "download"):
             return replace_covers(playlist.songs, str(playlist.songs_folder), self.covers, on_progress)
+
+    def check(self, playlist, on_progress=None):
+        """
+        Looks for broken songs, and for those with another length than on Spotify (max_length_difference of the search).
+        Only looks, changes nothing. See check_songs() in audio/check.py for on_progress and the result
+        """
+        most = self.search_settings.max_length_difference
+        return check_songs(playlist.songs, str(playlist.songs_folder), self.threads, most, on_progress)
 
     def push(self, playlist, privacy="private", title=None):
         """
@@ -209,13 +226,8 @@ class Pipeline:
 
     def earlier_liked_songs(self):
         """What run_liked_songs() would continue: the latest run without a limit. Returns None if there is none"""
-        files = [file for file in (self.folder / OUT_FOLDER).glob("liked_songs_*-enriched.json")
-                 if re.fullmatch(r"liked_songs_\d\d-\d\d-\d\d-enriched\.json", file.name)
-                 and self._finder.names.owner(file.name.removesuffix("-enriched.json")) in (None, LIKED_SONGS)]
-        if not files:
-            return None
-        latest = max(files, key=lambda file: file.stat().st_mtime)
-        result = self._load_enriched(latest.name.removesuffix("-enriched.json"))
+        name = latest_liked_songs(self.folder, self._finder.names)
+        result = self._load_enriched(name) if name else None
         if result and self._finder.names.owner(result.name) != LIKED_SONGS:
             logger.warning(f"{result.name} was made by an earlier version. If its {len(result.songs)} songs are only a part "
                            "of your liked songs (--limit), start again with --fresh")

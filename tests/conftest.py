@@ -126,7 +126,8 @@ class Clock:
         with self._lock:
             self.now += seconds
             self.waits.append(seconds)
-        time.sleep(0.001)  # lets other threads work
+            count = len(self.waits)
+        time.sleep(0 if count % 20 else 0.001)  # lets other threads work. Not longer each time: GitHub's Macs need 10 times as long
 
 
 @pytest.fixture(autouse=True)

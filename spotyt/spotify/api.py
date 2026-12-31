@@ -6,7 +6,7 @@ from spotyt.log import get_logger
 
 logger = get_logger("spotify_api")
 
-def read_items(request, *args, limit, what, convert, hints=None):
+def read_items(request, *args, limit, what, convert, hints=None, count=None):
     """
     Yields every item, converted. A page is only requested when it is needed.
 
@@ -15,24 +15,27 @@ def read_items(request, *args, limit, what, convert, hints=None):
         limit: Items per page
         what: What the items are, for the log
         convert: Called with each item. Items for which it returns None are left out
+        count: Gets the number of items received and how many Spotify says there are, as {"received", "total"}
         hints: Extra explanation for some HTTP errors, {status: message}
     """
     offset = 0
     while True:
         logger.debug(f"Spotify API call: {request.__name__}(limit={limit}, offset={offset})")
-        items, has_more = _read_page(partial(request, *args, limit=limit, offset=offset), convert, hints or {})
+        items, has_more, total = _read_page(partial(request, *args, limit=limit, offset=offset), convert, hints or {})
         logger.debug(f"Spotify API success: got {len(items)} {what} (offset={offset})")
+        if count is not None:
+            count.update(received=count.get("received", 0) + len(items), total=total or 0)
         yield from (item for item in items if item is not None)
         if not has_more:
             return
         offset += limit
 
 def _read_page(request, convert, hints):
-    """Returns (converted items, whether there are more pages)"""
+    """Returns (converted items, whether there are more pages, how many items there are on all pages or None)"""
     from spotipy import SpotifyException  # loaded late, see Pipeline
     try:
         page = request()
-        return [convert(item) for item in get_field(page, "items") or []], bool(page.get("next"))
+        return [convert(item) for item in get_field(page, "items") or []], bool(page.get("next")), page.get("total")
     except SpotytError:  # also if the login fails, which happens at the first request
         raise
     except SpotifyException as e:
@@ -41,6 +44,21 @@ def _read_page(request, convert, hints):
     except Exception as e:
         logger.debug("Exception details:", exc_info=True)
         raise SpotifyError(f"Unexpected Spotify error: {type(e).__name__}: {e}") from e
+
+def read_complete_list(request, *args, what, tries, **options):
+    """
+    Like read_items(), but as a list. Reads it again if Spotify says there are more, up to tries times in all.
+    If it stays incomplete, that is a warning
+    """
+    best = []
+    for attempt in range(1, tries + 1):
+        count = {}
+        items = list(read_items(request, *args, what=what, count=count, **options))
+        best = max(best, items, key=len)
+        if count["received"] >= count["total"]:
+            return items
+        logger.warning(f"Spotify sent {count['received']} of {count['total']} {what}" + (", trying again" if attempt < tries else ""))
+    return best
 
 def get_field(data, *names):
     """

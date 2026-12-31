@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from spotyt import Download, Pipeline, Search
+from spotyt import Download, Export, Pipeline, Search
 from tests.support.data import entry, track
 from tests.support.modules import load
 from tests.unit.test_search import FakeMusic, hit
@@ -13,7 +13,8 @@ matching, music, pool, worker, ytdlp = load("matching"), load("music"), load("po
 
 @pytest.mark.parametrize("options", [
     {"length_difference": -1}, {"length_difference": "5"}, {"length_difference": float("nan")}, {"pause": -0.1},
-    {"pause": None}, {"candidates": 0}, {"candidates": 2.5}, {"candidates": True}])
+    {"pause": None}, {"candidates": 0}, {"candidates": 2.5}, {"candidates": True},
+    {"max_length_difference": -1}, {"max_length_difference": "x"}, {"explicit": "yes"}, {"explicit": None}, {"warn_after_empty": -1}])
 def test_unusable_search_settings(options):
     with pytest.raises(ValueError, match=next(iter(options))):
         Search(**options)
@@ -31,9 +32,16 @@ def test_unusable_download_settings(options):
         Download(**options)
 
 
+@pytest.mark.parametrize("tries", [0, 1.5, True, None])
+def test_unusable_export_settings(tries):
+    with pytest.raises(ValueError, match="tries"):
+        Export(tries=tries)
+
+
 def test_usual_settings():
     """Changing one of these changes what everybody gets"""
-    assert Search() == Search(length_difference=5, candidates=5, pause=0.1)
+    assert Search() == Search(length_difference=5, max_length_difference=30, explicit="same", candidates=5, warn_after_empty=10, pause=0.1)
+    assert Export() == Export(tries=2)
     assert Download() == Download(quality=0, speed_limit=1, sleep=(5, 15), timeout=300, lyrics_fallback=True, lyrics_timeout=30,
                                   pace=(10, 20), free_songs=50, pauses=(120, 300, 900), retry_every=None)
     pipeline = Pipeline()

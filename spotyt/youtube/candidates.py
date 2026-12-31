@@ -5,7 +5,7 @@ from spotyt.youtube.sounds import has_known_sounds, sound_share
 
 # In the title or the channel's name, but not in the song's
 OTHER_VERSIONS = frozenset("""
-    8d acapella acoustic bass bootleg but concert cover covers doomer drumless drums edit fitness guitar hz instrumental
+    8d acapella acoustic bass bootleg but clean concert cover covers doomer drumless drums edit fitness guitar hz instrumental
     instrumentals isolated karaoke lesson live mashup mix nightcore orchestral parody piano pitched reaction remix remixed
     reverb rework ringtone session sessions slowed sped tribute tutorial vocals workout yedit zumba
 """.split())
@@ -52,12 +52,25 @@ def _score(track, video, length_difference):
         return 0
     return 1 + 2 * same_title + 2 * same_artist + bool(same_length) - 0.5 * _is_other_version(track, video)
 
-def best_video(track, videos, length_difference=Search.length_difference):
+def is_too_different(track, video, most=Search.max_length_difference):
+    """If the lengths differ by more than most, in seconds. None allows any length"""
+    return most is not None and _same_length(track, video, most) is False
+
+def other_explicit(track, video, explicit=Search.explicit):
+    """Is it the clean version instead of the explicit one, or the other way round? Normal videos don't say. explicit: see options.py"""
+    found = video.get("isExplicit")
+    if found is None or explicit == "any":
+        return False
+    return not found if explicit == "prefer" else found != bool(track.get("explicit"))
+
+def best_video(track, videos, length_difference=Search.length_difference, explicit=Search.explicit):
     """
     The best one, or None if they are all something else. YouTube's order decides between equals.
     length_difference: seconds a video can be longer or shorter and still count as the same length
+    explicit: decides between videos that fit equally well
     """
     scores = [_score(track, video, length_difference) for video in videos]
+    scores = [score and score - 0.25 * other_explicit(track, video, explicit) for score, video in zip(scores, videos)]
     best = max(scores, default=0)
     return videos[scores.index(best)] if best > 0 else None
 
@@ -92,6 +105,8 @@ def _is_other_version(track, video):
     """A missing "Live" or "Remix" in the title doesn't matter if the length is the same"""
     name, title = _version_words(track.get("name")), _version_words(video.get("title"))
     known = name.union(words(track.get("album")), words(" ".join(track.get("artists") or [])))
+    if track.get("explicit") is False:
+        known = known | {"clean"}
     found = title.union(words(_singers(video)))
     missing = NAMED_VERSIONS & name - found and not _same_length(track, video, 2)
     return bool(OTHER_VERSIONS & found - known or missing or _is_cover(track, video))
@@ -110,7 +125,7 @@ def doubts(track, video, length_difference=Search.length_difference):
     }
     return [name for name, applies in against.items() if applies]
 
-def certain_video(track, videos, length_difference=Search.length_difference):
+def certain_video(track, videos, length_difference=Search.length_difference, explicit=Search.explicit):
     """
     Like best_video(), but for videos anyone can upload: title, artist and length all have to fit, and it can't be a cover,
     karaoke, live or changed version. The artist's own channel comes first. None if no video is that certain
@@ -122,8 +137,8 @@ def certain_video(track, videos, length_difference=Search.length_difference):
         if (_same_length(track, video, length_difference) and not _is_other_version(track, video)
                 and _artist_share(track, f"{singers} {video.get('title') or ''}") >= 0.75
                 and _same_title(track, video, own_channel)):
-            certain.append((not own_channel, len(certain), video))
-    return min(certain, key=lambda found: found[:2])[2] if certain else None
+            certain.append((not own_channel, other_explicit(track, video, explicit), len(certain), video))
+    return min(certain, key=lambda found: found[:3])[3] if certain else None
 
 def is_recording(track, video, length_difference=Search.length_difference):
     """

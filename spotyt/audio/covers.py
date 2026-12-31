@@ -65,6 +65,11 @@ class CoverFinder:
         self._known = {}  # link -> Cover, or None if there is none
         self._lock = threading.Lock()
 
+    def changed(self, **options):
+        """A new one with other options"""
+        return CoverFinder(**{"sizes": self.sizes, "sources": self.sources, "retries": self.retries, "timeout": self.timeout,
+                              "youtube_sizes": self.youtube_sizes, **options})
+
     @property
     def enough(self):
         """The width from which a cover can't get better. Only originals are wider than Spotify's 640"""
