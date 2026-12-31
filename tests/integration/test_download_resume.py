@@ -20,7 +20,6 @@ pytestmark = [pytest.mark.usefixtures("web"), pytest.mark.slow]
 @pytest.fixture(autouse=True)
 def setup(monkeypatch, web):
     web.cover()
-    monkeypatch.setattr(load("ytdlp").time, "sleep", lambda seconds: None)
 
 
 @pytest.fixture(params=[0, 3], ids=["sequential", "threaded"])
@@ -128,7 +127,7 @@ def test_same_title_and_duplicates(run):
 
 def test_failures_do_not_stop_the_rest(run):
     run.ytdlp.plan({"video000002": {"error": "ERROR: Video unavailable"},
-                    "video000003": {"error": "Sign in to confirm you're not a bot"}})
+                    "video000003": {"error": "ERROR: broken"}})
     run.write(*(entry(n) for n in range(1, 5)), entry(5, video_id=None))
     assert run() == {"success": 2, "failed": 2, "skipped": 0, "unavailable": 1, "metadata_failed": 0}
     assert run.states() == ["completed", "failed", "failed", "completed", "pending"]
@@ -164,8 +163,8 @@ def test_missing_artwork_is_fetched_next_time(run, web):
 def test_progress_is_saved_after_every_song(run, monkeypatch):
     saved = []
     original = pool.save_tracks
-    monkeypatch.setattr(pool, "save_tracks", lambda data, path: saved.append(
-        sum(e["download_state"]["status"] == "completed" for e in data)) or original(data, path))
+    monkeypatch.setattr(pool, "save_tracks", lambda data, path, *texts: saved.append(
+        sum(e["download_state"]["status"] == "completed" for e in data)) or original(data, path, *texts))
     run.write(*(entry(n) for n in range(1, 5)))
     run()
     assert len(saved) >= 4 and saved == sorted(saved)
@@ -191,8 +190,8 @@ from tests.support.data import JPEG
 art = modules.load("artwork")
 art.embed_art_from_enriched = None
 modules.load("worker").embed_art_from_enriched = lambda entry, path, covers: art.embed_cover_art(path, JPEG)
-from spotyt import Pipeline
-pipeline = Pipeline(threads=int(sys.argv[3]))
+from spotyt import Download, Pipeline
+pipeline = Pipeline(threads=int(sys.argv[3]), download=Download(pace=None))
 pipeline.download(pipeline.open_file(sys.argv[1], songs_folder=sys.argv[2]))
 """
 

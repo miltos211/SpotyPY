@@ -24,7 +24,7 @@ def song():
 
 @pytest.mark.parametrize("moment", ["lyrics search", "lyrics download"])
 def test_stopped_during_the_fallback(tmp_path, monkeypatch, song, moment):
-    context = pool.create_shared_context([song], 1)
+    context = pool.create_shared_context([song])
 
     def download(video_url, **options):
         if "lyrics" in video_url:
@@ -43,7 +43,7 @@ def test_stopped_during_the_fallback(tmp_path, monkeypatch, song, moment):
 
 def test_stopped_while_waiting_for_the_same_file(tmp_path, monkeypatch, song):
     monkeypatch.setattr(worker, "run_yt_dlp", lambda **options: pytest.fail("must not start"))
-    context = pool.create_shared_context([song], 1)
+    context = pool.create_shared_context([song])
     results = []
     with context["file_locks"]["Song 1"]:
         thread = threading.Thread(target=lambda: results.append(worker.download_song((1, song, 1, str(tmp_path), context))))
@@ -70,12 +70,15 @@ def test_everything_a_command_started_is_ended(tmp_path, reason):
     assert not (tmp_path / "late").exists()
 
 
-def test_bot_delay_can_be_stopped():
-    stop = threading.Event()
+def test_a_pause_can_be_stopped(monkeypatch):
+    pace, stop = load("pace"), threading.Event()
+    monkeypatch.undo()  # the real clock
+    waiting = pace.Pace(load("settings").Download(), stop)
+    waiting.finish(waiting.wait_for_turn(), "video", {"status": 429, "refused": "bot check"})
     threading.Timer(0.2, stop.set).start()
     began = time.monotonic()
-    ytdlp._wait_after_bot_check("", 200, stop)
-    assert time.monotonic() - began < 3
+    assert waiting.wait_for_turn() is None
+    assert time.monotonic() - began < 3 and waiting.paused_seconds() < 3, "only what was really waited"
 
 
 def test_search_can_be_stopped(monkeypatch):
@@ -115,7 +118,6 @@ def test_songs_blamed_by_earlier_versions(pipe, error):  # noqa: F811
 @pytest.mark.parametrize("problem", ["tags", "nothing"])
 def test_same_result_with_and_without_threads(tmp_path, monkeypatch, ytdlp_command, web, problem):
     web.cover()
-    monkeypatch.setattr(ytdlp.time, "sleep", lambda seconds: None)
     if problem == "tags":
         monkeypatch.setattr(pool, "add_tags_and_artwork", lambda path, song, covers: "failed")
     ytdlp_command.plan({"video000002": {"error": "ERROR: Private video"}})

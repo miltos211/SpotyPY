@@ -3,6 +3,7 @@ import difflib
 import hashlib
 import re
 import unicodedata
+from functools import lru_cache
 
 def own_id(spotify):
     """
@@ -21,10 +22,13 @@ def file_key(name):
     """Equal for names that are the same file on macOS or Windows (case, and how accents are stored)"""
     return unicodedata.normalize("NFC", unicodedata.normalize("NFC", name).casefold())
 
+@lru_cache(maxsize=1000)  # a title is compared with several videos
 def words(text):
     """Without case, accents and punctuation"""
+    if (text or "").isascii():
+        return tuple(re.findall(r"\w+", (text or "").lower()))
     plain = "".join(c for c in unicodedata.normalize("NFKD", text or "") if not unicodedata.combining(c))
-    return re.findall(r"\w+", plain.casefold())
+    return tuple(re.findall(r"\w+", plain.casefold()))
 
 def share(wanted, found):
     """How many of the wanted words were found, 0 to 1. Also finds DRAM in D.R.A.M., and Hurricane in Hurrikan"""
@@ -49,7 +53,7 @@ def artist_share(artists, found):
     return max((share(artist, found) for artist in artists or []), default=0)
 
 def _alphabets(text):
-    return {unicodedata.name(c, "?").split()[0] for c in "".join(words(text)) if c.isalpha()}
+    return {"LATIN" if c.isascii() else unicodedata.name(c, "?").split()[0] for c in set("".join(words(text))) if c.isalpha()}
 
 def is_similar(score, wanted, found):
     """True or False, or None if they can't be compared: one is missing, or they are in different alphabets"""

@@ -1,11 +1,9 @@
-import math
 import os
 import re
 import shutil
 import subprocess
-import time
 
-from spotyt.download.botguard import bot_delay, is_bot_blocked
+from spotyt.download.botguard import FORBIDDEN, why_refused
 from spotyt.download.process import Stopped, run_command
 from spotyt.errors import ToolMissing
 from spotyt.log import get_logger
@@ -17,10 +15,11 @@ logger = get_logger("download")
 
 TOOLS = {"yt-dlp": 'pip install -U "yt-dlp[default]"', "ffmpeg": "https://ffmpeg.org", "node": "https://nodejs.org"}
 
+BLOCKED = 429  # the status if YouTube refuses us, not only this video
 TRY_LATER = 503  # the status if it failed, but not because of the song
 NOT_THE_SONG = re.compile(
     r"name resolution|nodename nor servname|getaddrinfo|failed to resolve|no route to host|network is (unreachable|down)"
-    r"|connection (refused|reset|aborted)|timed out|remote end closed|http error (429|5\d\d)|no space left", re.IGNORECASE)
+    r"|connection (refused|reset|aborted)|timed out|remote end closed|http error 5\d\d|no space left", re.IGNORECASE)
 
 def check_tools():
     """Raises ToolMissing. Without these every song would fail, and be skipped later"""
@@ -35,9 +34,7 @@ def ensure_output_dir(path):
         logger.info(f"Created directory: {path}")
     return path
 
-def run_yt_dlp(video_url, output_dir, audio_format="mp3", custom_filename=None, 
-                           thread_count=1, batch_failure_count=0, batch_attempt_count=0, 
-                           song_failure_count=0, song_attempt_count=0, stop=None, settings=Download()):
+def run_yt_dlp(video_url, output_dir, audio_format="mp3", custom_filename=None, stop=None, settings=Download()):
     """Download audio from YouTube using yt-dlp
     
     Args:
@@ -45,11 +42,11 @@ def run_yt_dlp(video_url, output_dir, audio_format="mp3", custom_filename=None,
         output_dir: Directory to save the file
         audio_format: Audio format (default: mp3)
         custom_filename: Custom filename without extension (avoids race conditions in threaded downloads)
-        The counts decide how long to wait after a bot check
         stop: Event that ends the download early
         settings: quality, speed and waits
 
-    Returns {"status": 200, "path": ...} or {"status": 404, 500 or TRY_LATER, "error": ...}. Raises ToolMissing
+    Returns {"status": 200, "path": ...} or {"status": 404, 500, BLOCKED or TRY_LATER, "error": ...}. Raises ToolMissing
+    "refused": why YouTube refused it, see botguard.py
     """
     check_tools()
     try:
@@ -63,15 +60,10 @@ def run_yt_dlp(video_url, output_dir, audio_format="mp3", custom_filename=None,
 
         logger.error(f"yt-dlp failed with return code {result.returncode}")
         logger.error(f"yt-dlp command: {' '.join(cmd)}")
-        if is_bot_blocked(result.stderr):
-            return _wait_after_bot_check(result.stderr, bot_delay(
-                thread_count=thread_count,
-                recent_failure_count=batch_failure_count,
-                recent_attempt_count=batch_attempt_count,
-                song_failures=song_failure_count,
-                song_attempts=song_attempt_count
-            ), stop)
-        return _explain_failure(result.stderr)
+        refused = why_refused(result.stderr)
+        if refused and refused != FORBIDDEN:
+            return {"status": BLOCKED, "error": f"YouTube blocks us ({refused})", "refused": refused}
+        return {**_explain_failure(result.stderr), "refused": refused}
 
     except Stopped:
         return {"status": 500, "error": "Stopped"}
@@ -105,7 +97,7 @@ def _build_command(video_url, output_dir, audio_format, custom_filename, setting
         "--js-runtimes", "node",  # Use Node.js for JavaScript execution
         # No youtube extractor-args: yt-dlp's default clients work best. Forcing ios/android yields no
         # audio formats, and player_skip=configs crashes yt-dlp 2026.12.06.
-        "--user-agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36",  # Current Chrome user agent
+        # No user agent either: yt-dlp picks another recent Chrome for every song
         "-o", os.path.join(folder, f"{name}.%(ext)s"),
         video_url
     ]
@@ -139,21 +131,6 @@ def _find_download(output_dir, audio_format, custom_filename):
         filename = max(audio_files, key=lambda f: os.path.getctime(os.path.join(output_dir, f)))
 
     return {"status": 200, "path": os.path.join(output_dir, filename), "message": "Download successful"}
-
-def _wait_after_bot_check(stderr, delay, stop=None):
-    logger.warning("YouTube bot detection triggered - applying smart delay")
-    logger.info(f"Bot detection delay: {delay:.1f} seconds")
-    for _ in range(math.ceil(delay)):  # in steps, so that it can be stopped
-        if stop and stop.is_set():
-            break
-        time.sleep(1)
-    return {
-        "status": 500,
-        "error": "DL_BOT_DETECTED",
-        "delay_applied": delay,
-        "retry_recommended": True,
-        "stderr": stderr
-    }
 
 def _explain_failure(stderr):
     message = stderr.lower()

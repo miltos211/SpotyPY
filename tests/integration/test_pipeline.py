@@ -36,21 +36,20 @@ class Music:
 @pytest.fixture
 def spotify(monkeypatch):
     sp = Library([spotify_item(1), spotify_item(2)])
-    monkeypatch.setattr(pipeline, "connect_spotify", lambda login_file: sp)
+    monkeypatch.setattr(load("spotify_auth"), "connect_spotify", lambda login_file: sp)
     return sp
 
 
 @pytest.fixture
 def music(monkeypatch):
     yt = Music()
-    monkeypatch.setattr(pipeline, "connect_youtube_music", lambda: yt)
+    monkeypatch.setattr(load("music"), "connect_youtube_music", lambda: yt)
     return yt
 
 
 @pytest.fixture(params=[0, 3], ids=["sequential", "threaded"])
 def pipe(request, tmp_path, monkeypatch, spotify, music, ytdlp_command, web):
     web.cover()
-    monkeypatch.setattr(load("ytdlp").time, "sleep", lambda seconds: None)
     return Pipeline(tmp_path / "work", threads=request.param)
 
 
@@ -58,7 +57,7 @@ def pipe(request, tmp_path, monkeypatch, spotify, music, ytdlp_command, web):
 def pushed(monkeypatch):
     """What would be sent to YouTube"""
     calls = []
-    monkeypatch.setattr(pipeline, "connect_youtube", lambda login_file: "yt")
+    monkeypatch.setattr(load("youtube_auth"), "connect_youtube", lambda login_file: "yt")
     monkeypatch.setattr(pipeline, "create_playlist", lambda yt, title, privacy: calls.append((title, privacy)) or "PL1")
     monkeypatch.setattr(pipeline, "add_videos", lambda yt, target, ids: calls.append((target, ids)) or (1, len(ids) - 1))
     return calls

@@ -9,8 +9,11 @@ from spotyt.cli.menu import run_menu
 from spotyt.config import DEFAULT_THREADS, MAX_THREADS
 from spotyt.log import get_logger, setup_logging
 from spotyt.pipeline import Pipeline
+from spotyt.settings import Download
 
 logger = get_logger("spotyt")
+
+RETRY_EVERY = 3600  # seconds, for --keep-trying
 
 EXAMPLES = """
 Examples:
@@ -47,6 +50,9 @@ def build_parser():
     threads = argparse.ArgumentParser(add_help=False)
     threads.add_argument("-t", "--threads", type=int, choices=range(MAX_THREADS + 1), default=DEFAULT_THREADS, metavar="N",
                          help=f"Songs handled at the same time, 0-{MAX_THREADS}. 0 means one by one (default: {DEFAULT_THREADS})")
+    patient = argparse.ArgumentParser(add_help=False)
+    patient.add_argument("--keep-trying", action="store_true",
+                         help="If YouTube keeps blocking us, try one song about every hour instead of stopping")
 
     parser = argparse.ArgumentParser(prog="spotyt", description="Move Spotify playlists to YouTube", epilog=EXAMPLES,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -60,14 +66,16 @@ def build_parser():
     add("menu", open_menu, "Ask what to do. Also opens without a command", threads)
     add("list", list_playlists, "Show your playlists")
     add_playlist(add("export", export_songs, "Save the songs of a playlist"), liked_songs=True, limit=True)
-    add_playlist(add("search", search_videos, "Find the YouTube videos of an exported playlist", threads))
-    add_playlist(add("download", download_songs, "Download the songs of a searched playlist", threads))
+    search = add("search", find_videos, "Find the YouTube videos of an exported playlist", threads)
+    add_playlist(search, liked_songs=True)
+    search.add_argument("--missing", action="store_true", help="Only songs without a video. Everything else stays as it is")
+    add_playlist(add("download", download_songs, "Download the songs of a searched playlist", threads, patient))
     add_playlist(add("covers", enlarge_covers, "Give downloaded songs a bigger cover, if there is one"))
     push = add("push", push_playlist, "Create the playlist on YouTube")
     add_playlist(push)
     push.add_argument("-p", "--privacy", choices=["private", "unlisted", "public"], default="private", help="default: private")
     push.add_argument("--title", help="Default: the name of the files")
-    run = add("run", run_steps, "Export, search and download. Continues an earlier run", threads)
+    run = add("run", run_steps, "Export, search and download. Continues an earlier run", threads, patient)
     add_playlist(run, liked_songs=True, limit=True)
     run.add_argument("--fresh", action="store_true", help="Export and search again. Songs already downloaded are kept")
     add_playlist(add("status", show_status, "Show the name of the files, and if there is an earlier run"), liked_songs=True)
@@ -81,6 +89,8 @@ def check_choice(parser, args):
         parser.error("choose either a playlist or --liked-songs")
     if getattr(args, "limit", None) and not args.liked_songs:
         parser.error("--limit only works with --liked-songs")
+    if args.command == "search" and args.liked_songs and not args.missing:
+        parser.error("--liked-songs only works with --missing here. To search all of them again: spotyt run --liked-songs --fresh")
 
 # What each command does. Returns False if it failed
 
@@ -97,8 +107,15 @@ def export_songs(pipeline, args):
     logger.info(f"Next: spotyt search {shlex.quote(args.playlist or playlist.name)}")
     return True
 
-def search_videos(pipeline, args):
-    pipeline.search(pipeline.load_export(args.playlist))
+def find_videos(pipeline, args):
+    if not args.missing:
+        pipeline.search(pipeline.load_export(args.playlist))
+        return True
+    playlist = pipeline.earlier_liked_songs() if args.liked_songs else pipeline.load(args.playlist)
+    if not playlist:
+        logger.error("No earlier run of your liked songs in this folder")
+        return False
+    pipeline.search_missing(playlist)
     return True
 
 def download_songs(pipeline, args):
@@ -132,7 +149,8 @@ def main():
     # Finds the yt-dlp installed with this command, if there is no other one
     os.environ["PATH"] += os.pathsep + os.path.dirname(sys.executable)
     try:
-        pipeline = Pipeline(args.output_dir, getattr(args, "threads", DEFAULT_THREADS))
+        download = Download(retry_every=RETRY_EVERY if getattr(args, "keep_trying", False) else None)
+        pipeline = Pipeline(args.output_dir, getattr(args, "threads", DEFAULT_THREADS), download=download)
         success = args.action(pipeline, args)
     except KeyboardInterrupt:
         logger.warning("Stopped. Downloaded songs are kept")

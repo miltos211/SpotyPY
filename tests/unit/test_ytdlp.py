@@ -3,11 +3,10 @@ import subprocess
 from types import SimpleNamespace
 
 import pytest
-from hypothesis import given, strategies as st
 
 from tests.support.modules import load
 
-botguard, ytdlp = load("botguard"), load("ytdlp")
+ytdlp = load("ytdlp")
 URL = "https://www.youtube.com/watch?v=abc"
 COOKIES_ADVICE = "Use --cookies-from-browser or --cookies for the authentication. See  https://github.com/yt-dlp"
 BOT_ERROR = f"ERROR: Sign in to confirm you're not a bot. {COOKIES_ADVICE}"
@@ -16,7 +15,7 @@ BOT_ERROR = f"ERROR: Sign in to confirm you're not a bot. {COOKIES_ADVICE}"
 @pytest.fixture
 def run(monkeypatch, tmp_path):
     """Replaces the real command. run.creates: files yt-dlp leaves behind"""
-    fake = SimpleNamespace(code=0, out="", err="", creates=["Song.mp3"], commands=[], timeout=None, sleeps=[], error=None)
+    fake = SimpleNamespace(code=0, out="", err="", creates=["Song.mp3"], commands=[], timeout=None, error=None)
 
     def run_command(cmd, timeout, stop=None):
         fake.commands.append(cmd)
@@ -29,7 +28,6 @@ def run(monkeypatch, tmp_path):
 
     monkeypatch.setattr(ytdlp, "run_command", run_command)
     monkeypatch.setattr(ytdlp.shutil, "which", lambda name: name)
-    monkeypatch.setattr(ytdlp.time, "sleep", fake.sleeps.append)
     fake.download = lambda **kw: ytdlp.run_yt_dlp(URL, str(tmp_path), custom_filename="Song", **kw)
     return fake
 
@@ -65,6 +63,12 @@ def test_does_not_override_youtube_clients(run):
     """Forcing player clients broke all downloads in December 2026"""
     run.download()
     assert "extractor-args" not in " ".join(run.commands[0])
+
+
+def test_yt_dlp_picks_the_user_agent(run):
+    """Another one for every song. A fixed one gets old and is always the same"""
+    run.download()
+    assert "--user-agent" not in run.commands[0]
 
 
 def test_creates_output_folder(run, tmp_path):
@@ -106,7 +110,6 @@ def test_failures(run, stderr, status, error):
     run.code, run.err, run.creates = 1, stderr, []
     result = run.download()
     assert result["status"] == status and error in result["error"]
-    assert run.sleeps == [], "only bot blocks should wait"
 
 
 @pytest.mark.parametrize("raised, message", [
@@ -124,47 +127,15 @@ def test_warnings_do_not_fail_a_download(run):
     assert run.download()["status"] == 200
 
 
-def test_bot_block_waits_and_reports(run, monkeypatch, tmp_path):
+def test_bot_block(run):
     run.code, run.err, run.creates = 1, BOT_ERROR, []
-    received = {}
-    monkeypatch.setattr(ytdlp, "bot_delay", lambda **kw: received.update(kw) or 77.0)
-    result = ytdlp.run_yt_dlp(
-        URL, str(tmp_path), custom_filename="Song", thread_count=3,
-        batch_failure_count=2, batch_attempt_count=5, song_failure_count=1, song_attempt_count=4)
-    assert (result["status"], result["error"], result["delay_applied"]) == (500, "DL_BOT_DETECTED", 77.0)
-    assert sum(run.sleeps) == 77
-    assert received == {"thread_count": 3, "recent_failure_count": 2, "recent_attempt_count": 5,
-                        "song_failures": 1, "song_attempts": 4}
+    assert run.download() == {"status": ytdlp.BLOCKED, "error": "YouTube blocks us (bot check)", "refused": "bot check"}
 
 
-@pytest.mark.parametrize("stderr, blocked", [
-    (BOT_ERROR, True), (BOT_ERROR.upper(), True), (BOT_ERROR.replace("'", "\u2019"), True),
-    ("", False), ("ERROR: Video unavailable", False), (f"ERROR: Private video. {COOKIES_ADVICE}", False),
-    (f"ERROR: Sign in to confirm your age. {COOKIES_ADVICE}", False),
-])
-def test_bot_detection(stderr, blocked):
-    assert botguard.is_bot_blocked(stderr) is blocked
-
-
-@pytest.mark.parametrize("args, expected", [
-    ({}, 80),
-    ({"thread_count": 2}, 112),
-    ({"recent_failure_count": 1, "recent_attempt_count": 2}, 120),
-    ({"song_failures": 1, "song_attempts": 1}, 120),
-    ({"thread_count": 3, "recent_failure_count": 1, "recent_attempt_count": 4, "song_failures": 1, "song_attempts": 2}, 225),
-])
-def test_delay_formula(monkeypatch, args, expected):
-    monkeypatch.setattr(botguard.random, "uniform", lambda low, high: (low + high) / 2)
-    assert botguard.bot_delay(**args) == pytest.approx(expected)
-
-
-counts = st.integers(0, 50)
-
-
-@given(st.integers(1, 8), counts, counts, counts, counts)
-def test_property_delay_is_60_to_240_seconds(threads, failures, extra, song_failures, song_extra):
-    delay = botguard.bot_delay(threads, failures, failures + extra, song_failures, song_failures + song_extra)
-    assert 60 <= delay <= 240
+def test_forbidden_can_be_this_video(run):
+    run.code, run.err, run.creates = 1, "ERROR: HTTP Error 403: Forbidden", []
+    result = run.download()
+    assert (result["status"], result["refused"]) == (500, "403")
 
 
 @pytest.mark.parametrize("text, seconds", [
@@ -233,7 +204,7 @@ class TestLyricsSearch:
 
 @pytest.mark.parametrize("message, status", [
     ("ERROR: Unable to download webpage: <urlopen error [Errno 8] nodename nor servname provided>", 503),
-    ("ERROR: Failed to resolve 'www.youtube.com'", 503), ("ERROR: HTTP Error 429: Too Many Requests", 503),
+    ("ERROR: Failed to resolve 'www.youtube.com'", 503),
     ("OSError: [Errno 28] No space left on device", 503), ("ERROR: Video unavailable", 500), ("ERROR: HTTP Error 403: Forbidden", 500)])
 def test_problems_that_are_not_the_songs_fault(message, status):
     assert ytdlp._explain_failure(message)["status"] == status

@@ -70,7 +70,7 @@ def test_download_without_youtube_music(pipe, monkeypatch, caplog):  # noqa: F81
     def offline():
         raise errors.YouTubeError("Can't reach YouTube Music")
 
-    monkeypatch.setattr(pipeline, "connect_youtube_music", offline)
+    monkeypatch.setattr(load("music"), "connect_youtube_music", offline)
     songs = [entry(1), {**entry(2, video_id=None), "search_failed": True}]
     store.save_tracks(songs, str(pipe.folder / "out" / "jazz-enriched.json"))
     counts = pipe.run("jazz")[1]

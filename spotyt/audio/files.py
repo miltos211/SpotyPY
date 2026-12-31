@@ -7,10 +7,12 @@ import re
 import shutil
 import tempfile
 from contextlib import contextmanager
+from functools import lru_cache
 from itertools import chain, count, islice
 from pathlib import Path
+from typing import NamedTuple
 
-from mutagen.id3 import ID3, TXXX
+from mutagen.id3 import APIC, ID3, PIC, TIT2, TRC, TSRC, TT2, TXX, TXXX, WAR, WOAR
 from mutagen.mp3 import MP3
 
 from spotyt.recognize import file_key, own_id, recording_id
@@ -29,6 +31,42 @@ MAX_NAME_BYTES = 200
 WORK_FOLDER = ".spotyt-work-"  # how the names of temporary folders start
 WORK_MARK = ".temporary"  # a file in each of them
 REPLACEMENT_TAG = "SPOTYT_REPLACEMENT"
+
+# The tags that tell which song it is. The others don't have to be read. The short names are from very old files
+NEEDED_TAGS = {tag.__name__: tag for tag in (TIT2, WOAR, TSRC, TXXX, APIC, TT2, WAR, TRC, TXX, PIC)}
+
+
+class SongTags(NamedTuple):
+    """What an MP3 says about its song"""
+    has_title: bool
+    has_cover: bool
+    urls: tuple
+    isrcs: tuple
+    own_ids: tuple
+    replacements: tuple
+
+
+def read_song_tags(path):
+    """Raises an exception if it isn't a readable MP3. Reads it again only if the file changed"""
+    info = os.stat(path)
+    return _read_song_tags(path, (info.st_mtime_ns, info.st_ctime_ns, info.st_size, info.st_ino))
+
+
+@lru_cache(maxsize=20_000)
+def _read_song_tags(path, version):
+    """version: only there to notice changes"""
+    tags = MP3(path, ID3=ID3, known_frames=NEEDED_TAGS).tags or ID3()
+    return SongTags(
+        has_title=bool(tags.getall('TIT2')),
+        has_cover=any(detect_image_format(cover.data) for cover in tags.getall('APIC')),
+        urls=tuple(frame.url for frame in tags.getall('WOAR')),
+        isrcs=_texts(tags, 'TSRC'),
+        own_ids=_texts(tags, 'TXXX:SPOTYT_ID'),
+        replacements=tuple(str(frame) for frame in tags.getall(f'TXXX:{REPLACEMENT_TAG}')))
+
+
+def _texts(tags, name):
+    return tuple(str(text) for frame in tags.getall(name) for text in frame.text)
 
 
 def limit_bytes(name):
@@ -163,15 +201,15 @@ def check_song_file(path, spotify):
     if size < 1024:
         return DAMAGED
     try:
-        tags = MP3(path, ID3=ID3).tags
+        tags = read_song_tags(path)
     except Exception:  # unreadable or not an MP3
         return DAMAGED
 
-    if not tags or not tags.getall('TIT2'):
+    if not tags.has_title:
         return UNTAGGED
     if not _is_same_song(tags, spotify):
         return OTHER
-    return COMPLETE if any(detect_image_format(cover.data) for cover in tags.getall('APIC')) else NO_COVER
+    return COMPLETE if tags.has_cover else NO_COVER
 
 
 def detect_image_format(data):
@@ -183,12 +221,9 @@ def detect_image_format(data):
 
 
 def _is_same_song(tags, spotify):
-    urls = [frame.url for frame in tags.getall('WOAR')]
-    isrcs = [str(text) for frame in tags.getall('TSRC') for text in frame.text]
-    own_ids = [str(text) for frame in tags.getall('TXXX:SPOTYT_ID') for text in frame.text]
-    return bool((spotify.get('spotify_url') and spotify['spotify_url'] in urls)
-                or (spotify.get('isrc') and spotify['isrc'] in isrcs)
-                or own_id(spotify) in own_ids)
+    return bool((spotify.get('spotify_url') and spotify['spotify_url'] in tags.urls)
+                or (spotify.get('isrc') and spotify['isrc'] in tags.isrcs)
+                or (tags.own_ids and own_id(spotify) in tags.own_ids))
 
 
 def is_playable(path):
@@ -212,9 +247,8 @@ def note_replacement(path, video_id, replacement_id):
 
 def noted_replacement(path, video_id):
     """The video that was downloaded instead of video_id, or None"""
-    tags = MP3(path, ID3=ID3).tags
-    for frame in tags.getall(f'TXXX:{REPLACEMENT_TAG}') if tags else []:
-        replaced, _, replacement_id = str(frame).partition(" ")
+    for text in read_song_tags(path).replacements:
+        replaced, _, replacement_id = text.partition(" ")
         if replaced == video_id and replacement_id:
             return replacement_id
     return None

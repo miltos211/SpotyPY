@@ -3,9 +3,7 @@ import copy
 import re
 import time
 from threading import Event
-from typing import Any, Dict, List, Optional
-
-from ytmusicapi import YTMusic
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from spotyt.config import DEFAULT_THREADS
 from spotyt.errors import YouTubeError
@@ -14,8 +12,11 @@ from spotyt.recognize import recording_id
 from spotyt.settings import Search
 from spotyt.store import get_download_state
 from spotyt.threads import as_finished, worker_pool
-from spotyt.youtube.candidates import best_video
-from spotyt.youtube.music import search_music
+from spotyt.youtube.candidates import best_video, certain_video, doubts, is_recording
+from spotyt.youtube.music import search_isrc, search_music, search_videos
+
+if TYPE_CHECKING:  # loaded late, see Pipeline
+    from ytmusicapi import YTMusic
 
 logger = get_logger("matching")
 
@@ -81,6 +82,9 @@ def to_youtube_format(result: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 def _video_id(result):
     return next((result[key] for key in ('videoId', 'id') if isinstance(result.get(key), str)), None)
 
+def _with_id(results):
+    return [result for result in results if _video_id(result)]
+
 def _thumbnails(result):
     sizes = [("default", 120, 90), ("medium", 320, 180), ("high", 480, 360)]  # used if the size is missing
     return {name: {'url': image['url'], 'width': image.get('width', width), 'height': image.get('height', height)}
@@ -93,7 +97,36 @@ def create_entry(track: Dict[str, Any], youtube: Optional[Dict[str, Any]] = None
     get_download_state(entry)  # adds an empty one
     return entry
 
-def match_track(yt: YTMusic, track: Dict[str, Any], index: int, total: int, settings: Search = Search()) -> Dict[str, Any]:
+def _find_video(yt, query, track, settings):
+    """
+    Returns the video or None, how it was found, and how many were compared. If the best song is doubtful, its ISRC or a
+    normal video can be better. With one doubt it is still used if there is nothing certain, with more it isn't
+    """
+    difference = settings.length_difference
+    songs = _with_id(search_music(yt, query, settings.candidates, settings.pause))
+    best = best_video(track, songs[:settings.candidates], difference)
+    against = doubts(track, best, difference) if best else []
+    if best and not against:
+        return best, "song", len(songs)
+    certain = certain_video(track, songs, difference)
+    if certain:
+        return certain, "song", len(songs)
+    exact = _with_id(search_isrc(yt, track["isrc"], settings.pause))[:1] if track.get("isrc") else []
+    if exact and is_recording(track, exact[0], difference):
+        return exact[0], "isrc", len(songs) + 1
+    videos = _with_id(search_videos(yt, query, settings.candidates, settings.pause))
+    compared = len(songs) + len(exact) + len(videos)
+    certain = certain_video(track, videos, difference)
+    if certain:
+        return certain, "video", compared
+    return (best if len(against) == 1 else None), "song", compared
+
+def _match_details(track, video, found_by, settings):
+    """Saved with the video, so that doubtful ones can be found later. An ISRC belongs to one recording, so it leaves no doubts"""
+    against = [] if found_by == "isrc" else doubts(track, video, settings.length_difference)
+    return {"found_by": found_by, "duration_seconds": video.get("duration_seconds"), "doubts": against}
+
+def match_track(yt: "YTMusic", track: Dict[str, Any], index: int, total: int, settings: Search = Search()) -> Dict[str, Any]:
     """Find the video for one track (thread-safe). Raises YouTubeError if the search fails"""
     logger.info(f"[{index}/{total}] {track.get('name', 'Unknown')} by {', '.join(track.get('artists', ['Unknown']))}")
 
@@ -102,15 +135,16 @@ def match_track(yt: YTMusic, track: Dict[str, Any], index: int, total: int, sett
         logger.warning("    Could not build search query")
         return create_entry(track)
 
-    results = search_music(yt, query, settings.candidates, settings.pause)
-    videos = [result for result in results if _video_id(result)]
-    video = best_video(track, videos[:settings.candidates], settings.length_difference)
+    video, found_by, compared = _find_video(yt, query, track, settings)
     if not video:
-        logger.warning(f"    None of the {len(videos)} videos found is this song" if videos else "    No results found")
+        logger.warning(f"    None of the {compared} videos found is this song" if compared else "    No results found")
         return create_entry(track)
 
     youtube = to_youtube_format(video)
+    youtube["match"] = _match_details(track, video, found_by, settings)
     logger.info(f"    Found: {video.get('title')} (ID: {youtube['id']['videoId']})")
+    if youtube["match"]["doubts"]:
+        logger.debug(f"    Not certain, different: {', '.join(youtube['match']['doubts'])}")
     return create_entry(track, youtube)
 
 def _match_unless_stopped(stop, *args):
@@ -166,17 +200,22 @@ def search_again(entries, match):
     failed = _failed_searches(entries)
     if not failed:
         return
-    logger.info(f"Searching {len(failed)} songs again")
     try:
-        found = match([entry["spotify"] for entry in failed])
+        update_videos(failed, match)
     except YouTubeError as e:
         logger.warning(f"{len(failed)} songs still have no video: {e}")
-        return
-    for entry, new in zip(failed, found):
+
+def without_video(entries):
+    return [entry for entry in entries if not _found_video(entry)]
+
+def update_videos(entries, match):
+    """Search these songs again. Everything else they have stays, such as the download state. match: see search_again()"""
+    logger.info(f"Searching {len(entries)} songs again")
+    for entry, new in zip(entries, match([entry["spotify"] for entry in entries])):
         entry.pop("search_failed", None)
         entry.update({key: new[key] for key in ("youtube", "search_failed") if key in new})
 
-def match_threaded(tracks: List[Dict[str, Any]], yt: YTMusic, max_workers: int = DEFAULT_THREADS,
+def match_threaded(tracks: List[Dict[str, Any]], yt: "YTMusic", max_workers: int = DEFAULT_THREADS,
                    settings: Search = Search()) -> List[Dict[str, Any]]:
     """Find the videos for all tracks, several at the same time. Keeps the order"""
     total = len(tracks)
@@ -192,7 +231,7 @@ def match_threaded(tracks: List[Dict[str, Any]], yt: YTMusic, max_workers: int =
 
     return [results[index] for index in range(1, total + 1)]
 
-def match_sequential(tracks: List[Dict[str, Any]], yt: YTMusic, settings: Search = Search()) -> List[Dict[str, Any]]:
+def match_sequential(tracks: List[Dict[str, Any]], yt: "YTMusic", settings: Search = Search()) -> List[Dict[str, Any]]:
     """Find the videos for all tracks, one by one"""
     entries = []
     total = len(tracks)

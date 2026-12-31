@@ -18,7 +18,6 @@ pytestmark = [pytest.mark.usefixtures("web"), pytest.mark.slow]
 def run(monkeypatch, capsys, spotify, music, ytdlp_command, web):  # noqa: F811
     """Returns (exit code, what the user sees)"""
     web.cover()
-    monkeypatch.setattr(load("ytdlp").time, "sleep", lambda seconds: None)
     monkeypatch.setenv("PATH", os.environ["PATH"])  # main() adds to it
 
     def call(*argv):
@@ -77,6 +76,18 @@ def test_liked_songs(run, tmp_path):
     assert "already there: 2" in run("run", "--liked-songs", "--fresh")[1]
 
 
+def test_search_missing(run, monkeypatch, music):  # noqa: F811
+    code, shown = run("search", "--liked-songs", "--missing")
+    assert code == 1 and "No earlier run" in shown
+    normal = music.search
+    monkeypatch.setattr(music, "search", lambda query, **options: [] if "Song 2" in query else normal(query, **options))
+    assert "Downloaded: 1," in run("run", "--liked-songs")[1]
+    monkeypatch.setattr(music, "search", normal)
+    code, shown = run("search", "--liked-songs", "--missing")
+    assert code == 0 and "Found videos for 1 of 1 missing songs" in shown
+    assert "Downloaded: 1, already there: 1" in run("run", "--liked-songs")[1]
+
+
 def test_status(run, tmp_path):
     assert run("status", "a/b") == (0, "[INFO] Name: a_b\n[INFO] Earlier run: none\n")
     assert run("status", "1")[1].endswith("[INFO] Name: Rock_Classics\n[INFO] Earlier run: none\n")
@@ -92,7 +103,7 @@ def test_status(run, tmp_path):
 @pytest.mark.parametrize("argv, message", [
     (["--debug"], "required"), (["run"], "either"), (["run", "jazz", "--liked-songs"], "either"), (["export"], "either"),
     (["run", "jazz", "--limit", "2"], "--limit only"), (["run", "--liked-songs", "--limit", "0"], "1 or more"),
-    (["run", "jazz", "-t", "9"], "--threads"), (["search"], "playlist"), (["push", "jazz", "-p", "secret"], "privacy"), (["nothing"], "invalid")])
+    (["run", "jazz", "-t", "9"], "--threads"), (["search"], "either"), (["search", "--liked-songs"], "--missing"), (["push", "jazz", "-p", "secret"], "privacy"), (["nothing"], "invalid")])
 def test_wrong_arguments(run, tmp_path, argv, message):
     code, shown = run(*argv)
     assert code == 2 and message in shown
@@ -146,3 +157,15 @@ def test_files_of_earlier_versions(run, tmp_path, ytdlp_command):
     assert files(tmp_path / "out") == ["Rock_Classics-enriched.json", "Rock_Classics.json"]
     states = [s["download_state"]["status"] for s in json.loads((tmp_path / "out/Rock_Classics-enriched.json").read_text())]
     assert states == ["completed", "completed"]
+
+
+@pytest.mark.parametrize("options, retry_every", [([], None), (["--keep-trying"], 3600)])
+@pytest.mark.parametrize("name", ["run", "download"])
+def test_keep_trying(run, monkeypatch, name, options, retry_every):
+    run("run", "jazz")
+    used = []
+    download = command.Pipeline.download
+    monkeypatch.setattr(command.Pipeline, "download",
+                        lambda self, *args, **more: used.append(self.download_settings) or download(self, *args, **more))
+    assert run(name, "jazz", *options)[0] == 0
+    assert [settings.retry_every for settings in used] == [retry_every]

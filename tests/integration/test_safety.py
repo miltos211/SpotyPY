@@ -133,7 +133,7 @@ def test_only_the_cover_is_added(pipe):  # noqa: F811
 def test_unsaved_progress_is_an_error(pipe, monkeypatch):  # noqa: F811
     playlist = pipe.search(pipe.export("jazz"))
 
-    def full(data, path):
+    def full(data, path, *texts):
         raise FileError("disk full")
     monkeypatch.setattr(pool, "save_tracks", full)
     with pytest.raises(FileError, match="disk full"):

@@ -1,5 +1,6 @@
 """The JSON file with all songs, and the download state kept for each of them."""
 import json
+import marshal
 import os
 import re
 import threading
@@ -26,15 +27,40 @@ def load_tracks(path):
     except Exception as e:
         raise FileError(f"Failed to load JSON: {e}") from e
 
-def save_tracks(data, path):
-    """Writes a temp file of its own first, so an interruption or a second run can't corrupt the JSON. Raises FileError"""
+def _as_json(data):
+    return json.dumps(data, indent=2, ensure_ascii=False)
+
+class SongTexts:
+    """
+    Makes the same text as _as_json(), for saving again and again during the downloads. Songs are only turned into text
+    again if their download state changed. Other changes are not noticed, so the last save has to be a normal one
+    """
+    def __init__(self):
+        self._known = {}  # position -> (state, text)
+
+    def as_json(self, songs):
+        return "[\n  " + ",\n  ".join(self._text(position, song) for position, song in enumerate(songs)) + "\n]"
+
+    def _text(self, position, song):
+        state = marshal.dumps(song["download_state"])
+        known_state, text = self._known.get(position, (None, None))
+        if state != known_state:
+            text = _as_json(song).replace("\n", "\n  ")
+            self._known[position] = state, text
+        return text
+
+def save_tracks(data, path, texts=None):
+    """
+    Writes a temp file of its own first, so an interruption or a second run can't corrupt the JSON. Raises FileError
+    texts: a SongTexts, to be faster
+    """
     logger.debug(f"Saving JSON to: {path}")
     temp_path = f"{path}.{uuid.uuid4().hex}.tmp"
     before = file_version(path)
     try:
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         with state_lock:
-            content = json.dumps(data, indent=2, ensure_ascii=False)
+            content = texts.as_json(data) if texts else _as_json(data)
         with open(temp_path, "w", encoding="utf-8") as f:
             if before:
                 os.chmod(temp_path, os.stat(path).st_mode & 0o777)  # a private file stays private
@@ -77,15 +103,21 @@ def _new_state():
         "failure_count": 0,
         "last_error": None,
         "last_attempt": None,
-        "delays_applied": [],
         "file_path": None,
         "file_size": None,
         "completed_at": None
     }
 
-def forget_missing_tools(download_state):
-    """Earlier versions blamed the song when yt-dlp wasn't installed"""
-    if re.search(r"No such file or directory: '?yt-dlp|WinError 2\b", download_state.get('last_error') or ""):
+def forget_unfair_failures(download_state):
+    """Earlier versions blamed the song when yt-dlp wasn't installed, or when YouTube blocked us"""
+    with state_lock:
+        _forget_unfair_failures(download_state)
+
+def _forget_unfair_failures(download_state):
+    blocks = len(download_state.pop('delays_applied', None) or [])  # one for each bot check
+    for count in ('attempt_count', 'failure_count'):
+        download_state[count] = max(0, download_state[count] - blocks)
+    if re.search(r"No such file or directory: '?yt-dlp|WinError 2\b|rate-limited by YouTube|requiring a captcha", download_state.get('last_error') or ""):
         download_state.update(attempt_count=0, failure_count=0, last_error=None)
 
 def should_skip_problem_song(download_state, max_failure_rate=0.8):
@@ -97,24 +129,24 @@ def should_skip_problem_song(download_state, max_failure_rate=0.8):
             return True
     return False
 
-def update_download_state(entry, status, error=None, file_path=None, delay_applied=None):
-    """Update download_state with attempt results. status: completed, failed, bot_detected, skipped or no_connection"""
+def update_download_state(entry, status, error=None, file_path=None):
+    """Update download_state with attempt results. status: completed, failed, blocked, skipped or no_connection"""
     with state_lock:
-        return _update_download_state(entry, status, error, file_path, delay_applied)
+        return _update_download_state(entry, status, error, file_path)
 
-def _update_download_state(entry, status, error, file_path, delay_applied):
+def _update_download_state(entry, status, error, file_path):
     download_state = get_download_state(entry)
     
-    if status not in ('skipped', 'no_connection'):  # says nothing about the song
+    if status not in ('skipped', 'no_connection', 'blocked'):  # says nothing about the song
         download_state['attempt_count'] += 1
     download_state['last_attempt'] = time.strftime('%Y-%m-%d %H:%M:%S')
     
     # Update based on status
-    if status in ['failed', 'bot_detected']:
+    if status == 'failed':
         download_state['failure_count'] += 1
         download_state['last_error'] = error
         download_state['status'] = 'failed'
-    elif status == 'no_connection':
+    elif status in ('no_connection', 'blocked'):
         download_state['last_error'] = error
         download_state['status'] = 'failed'
     elif status == 'completed':
@@ -125,13 +157,6 @@ def _update_download_state(entry, status, error, file_path, delay_applied):
             download_state['file_size'] = os.path.getsize(file_path)
     elif status == 'skipped':
         download_state['status'] = 'skipped'
-    
-    # Track delays applied
-    if delay_applied:
-        download_state['delays_applied'].append({
-            'delay': delay_applied,
-            'timestamp': time.strftime('%Y-%m-%d %H:%M:%S')
-        })
     
     return download_state
 

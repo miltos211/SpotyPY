@@ -51,6 +51,13 @@ def test_pipeline_is_loaded_when_used():
     assert result.stdout.split() == ["False", "False"]
 
 
+def test_the_command_starts_without_network_libraries():
+    """They take most of the start time, and are loaded when a step needs them"""
+    code = f"import sys, spotyt.cli.main; print([name for name in {[*OWNERS, 'google']} if name in sys.modules])"
+    result = subprocess.run([sys.executable, "-c", code], cwd=ROOT, check=True, capture_output=True, text=True)
+    assert result.stdout.strip() == "['mutagen']"
+
+
 def test_no_import_cycles():
     graph, done = import_graph(), set()
 

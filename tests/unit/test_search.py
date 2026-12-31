@@ -21,15 +21,15 @@ def hit(video_id="vid", title="Song", **extra):
 
 
 class FakeMusic:
-    """songs: results of the song search. anything: results of the general search"""
-    def __init__(self, songs=(), anything=(), error=None):
-        self.songs, self.anything, self.error, self.queries = songs, anything, error, []
+    """songs: results of the song search. videos: of the video search. anything: of the general search"""
+    def __init__(self, songs=(), anything=(), error=None, videos=()):
+        self.songs, self.anything, self.error, self.queries, self.videos = songs, anything, error, [], videos
 
     def search(self, query, filter=None, limit=None):
         self.queries.append((query, filter))
         if self.error:
             raise self.error
-        found = self.songs if filter == "songs" else self.anything
+        found = {"songs": self.songs, "videos": self.videos}.get(filter, self.anything)
         return found(query) if callable(found) else list(found)
 
     def get_home(self):
@@ -175,7 +175,7 @@ class TestConnection:
                 raise RuntimeError("denied")
             return FakeMusic()
 
-        monkeypatch.setattr(music, "YTMusic", connect)
+        monkeypatch.setattr("ytmusicapi.YTMusic", connect)
         return state
 
     def test_no_login_needed(self, login, tmp_path):

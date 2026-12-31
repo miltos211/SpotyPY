@@ -53,7 +53,7 @@ def enriched(tmp_path):
 @pytest.fixture
 def youtube(monkeypatch):
     yt = FakeYouTube()
-    monkeypatch.setattr(pipeline, "connect_youtube", lambda login_file: yt)
+    monkeypatch.setattr(load("youtube_auth"), "connect_youtube", lambda login_file: yt)
     return yt
 
 

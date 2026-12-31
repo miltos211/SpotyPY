@@ -1,4 +1,5 @@
 """Filenames and the "is this song already here?" check that resume relies on."""
+import os
 import unicodedata
 
 import pytest
@@ -138,3 +139,28 @@ def test_cut_off_file_is_not_a_song(tmp_path):
 def test_missing_ids_never_match(song):
     tag(song, TITLE, COVER)
     assert songfiles.check_song_file(str(song), {"spotify_url": None, "isrc": None}) == "other"
+
+
+def test_a_file_is_only_read_again_if_it_changed(tmp_path, monkeypatch):
+    path = make_mp3(tmp_path / "x.mp3")
+    reads, original = [], songfiles.MP3
+    monkeypatch.setattr(songfiles, "MP3", lambda *args, **options: reads.append(1) or original(*args, **options))
+    assert [songfiles.check_song_file(str(path), track(1)) for _ in range(3)] == [songfiles.UNTAGGED] * 3
+    assert len(reads) == 1
+    before = path.stat()
+    tags = ID3()
+    tags.add(TIT2(encoding=3, text="Song"))
+    tags.add(TSRC(encoding=3, text=track(1)["isrc"]))
+    tags.save(path)
+    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+    assert songfiles.check_song_file(str(path), track(1)) == songfiles.NO_COVER
+
+
+def test_very_old_tags(tmp_path):
+    """ID3v2.2 has other names for them"""
+    path, isrc = make_mp3(tmp_path / "x.mp3"), track(1)["isrc"].encode()
+    frames = b"".join(name + len(data).to_bytes(3) + data for name, data in (
+        (b"TT2", b"\0Song"), (b"TRC", b"\0" + isrc), (b"PIC", b"\0JPG\x03\0" + JPEG)))
+    size = bytes(len(frames) >> shift & 127 for shift in (21, 14, 7, 0))
+    path.write_bytes(b"ID3\x02\0\0" + size + frames + path.read_bytes())
+    assert songfiles.check_song_file(str(path), track(1)) == songfiles.COMPLETE

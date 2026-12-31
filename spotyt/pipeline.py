@@ -17,14 +17,12 @@ from spotyt.log import get_logger
 from spotyt.models import Playlist
 from spotyt.names import LIKED_SONGS
 from spotyt.settings import Download, Search
-from spotyt.spotify.auth import connect_spotify
 from spotyt.spotify.finder import PlaylistFinder
 from spotyt.spotify.playlists import get_playlists
 from spotyt.spotify.tracks import get_liked_songs, get_playlist_tracks, liked_songs_path
 from spotyt.store import file_version, remove_temp_files, save_tracks
-from spotyt.youtube.auth import connect_youtube
-from spotyt.youtube.matching import keep_earlier, match_sequential, match_threaded, search_again
-from spotyt.youtube.music import connect_youtube_music
+from spotyt.youtube.matching import (keep_earlier, match_sequential, match_threaded, search_again, update_videos,
+                                     without_video)
 from spotyt.youtube.playlists import add_videos, create_playlist, get_video_ids
 
 logger = get_logger("pipeline")
@@ -51,16 +49,21 @@ class Pipeline:
         self.login_folder = Path(login_folder).expanduser().resolve() if login_folder else None
         self._finder = PlaylistFinder(self.folder, lambda: get_playlists(self._spotify))
 
+    # Loaded when they are needed: the libraries of Spotify and Google take longer to start than everything else together
+
     @cached_property
     def _spotify(self):
+        from spotyt.spotify.auth import connect_spotify
         return connect_spotify(self._login_file("spotify.json"))
 
     @cached_property
     def _youtube_music(self):
+        from spotyt.youtube.music import connect_youtube_music
         return connect_youtube_music()
 
     @cached_property
     def _youtube(self):
+        from spotyt.youtube.auth import connect_youtube
         return connect_youtube(self._login_file("youtube.json"))
 
     def _login_file(self, name):
@@ -132,6 +135,21 @@ class Pipeline:
         playlist.songs = songs
         logger.info(f"✓ Found videos for {len(get_video_ids(songs))} of {len(songs)} songs, saved to {playlist.enriched_file}")
         return playlist
+
+    def search_missing(self, playlist):
+        """
+        Search only the songs without a video again. The others and all download states stay as they are.
+        Returns the songs that have a video now. Raises YouTubeError if YouTube Music can't be reached
+        """
+        self._check_searched(playlist)
+        missing = without_video(playlist.songs)
+        with self._working_on(playlist):
+            if missing:
+                update_videos(missing, self._match)
+                save_tracks(playlist.songs, str(playlist.enriched_file))
+        found = len(missing) - len(without_video(missing))
+        logger.info(f"✓ Found videos for {found} of {len(missing)} missing songs, saved to {playlist.enriched_file}")
+        return [song for song in missing if song["youtube"]]
 
     def download(self, playlist, on_progress=None):
         """

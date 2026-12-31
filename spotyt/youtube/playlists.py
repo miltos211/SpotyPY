@@ -1,6 +1,4 @@
 """Creating playlists on the user's YouTube account."""
-from googleapiclient.errors import HttpError
-
 from spotyt.errors import QuotaExceeded, YouTubeError
 from spotyt.log import get_logger
 
@@ -8,6 +6,7 @@ logger = get_logger("youtube_playlists")
 
 def create_playlist(youtube, title, privacy):
     """Returns the ID of the new playlist. Raises YouTubeError"""
+    from googleapiclient.errors import HttpError  # loaded late, see Pipeline
     logger.debug(f"YouTube API call: playlists().insert(title='{title}', privacy='{privacy}')")
     try:
         request = youtube.playlists().insert(
@@ -56,6 +55,7 @@ def create_playlist(youtube, title, privacy):
 
 def add_video(youtube, playlist_id, video_id):
     """Returns None if YouTube rejects the video. Raises QuotaExceeded if every other video would fail too"""
+    from googleapiclient.errors import HttpError
     logger.debug(f"YouTube API call: playlistItems().insert(playlist={playlist_id}, video={video_id})")
     try:
         request = youtube.playlistItems().insert(

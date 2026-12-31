@@ -4,8 +4,6 @@ import threading
 import time
 from dataclasses import dataclass
 
-import requests
-
 from spotyt.audio.files import detect_image_format
 from spotyt.log import get_logger
 
@@ -23,6 +21,8 @@ MAX_IMAGE_BYTES = 10_000_000
 KEPT_COVERS = 50
 TRY_AGAIN = {408, 429}  # the other 4xx answers stay the same
 HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36", "Accept": "image/*,*/*;q=0.8"}
+
+_connections = threading.local()
 
 class NoCover(Exception):
     """The link has no usable image"""
@@ -128,10 +128,19 @@ def youtube_sizes(link, sizes=SIZES):
     video = re.match(r"(https://i\.ytimg\.com/vi/[^/]+/)", link)
     return [f"{video[1]}{name}.jpg" for name in VIDEO_IMAGES] if video else [link]
 
+def _get_quickly(url, **options):
+    """Like requests.get(), but keeps the connection for the next cover. Each thread has its own, without cookies"""
+    from http.cookiejar import DefaultCookiePolicy  # loaded late, see Pipeline
+    import requests
+    if not hasattr(_connections, "session"):
+        _connections.session = requests.Session()
+        _connections.session.cookies.set_policy(DefaultCookiePolicy(allowed_domains=[]))
+    return _connections.session.get(url, headers=HEADERS, **options)
+
 def ask_spotify(spotify_url, timeout=15):
     """The link to the cover of a song, without a login. None if Spotify doesn't know"""
     try:
-        with requests.get("https://open.spotify.com/oembed", params={"url": spotify_url}, headers=HEADERS, timeout=timeout) as response:
+        with _get_quickly("https://open.spotify.com/oembed", params={"url": spotify_url}, timeout=timeout) as response:
             response.raise_for_status()
             return response.json().get("thumbnail_url")
     except Exception as e:
@@ -152,7 +161,7 @@ def download_image(url, retries=3, timeout=15):
 
 def _download(url, timeout):
     content = b""
-    with requests.get(url, headers=HEADERS, timeout=timeout, stream=True) as response:
+    with _get_quickly(url, timeout=timeout, stream=True) as response:
         if 400 <= response.status_code < 500 and response.status_code not in TRY_AGAIN:
             raise NoCover(f"No image at {url} ({response.status_code})")
         response.raise_for_status()

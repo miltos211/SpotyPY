@@ -13,16 +13,15 @@ A comprehensive Python application that transfers Spotify playlists to YouTube M
 - 🖥️ **Multiple Interfaces** - Menu, `spotyt` command and Python library
 - 📱 **Cross-platform** - Tested on macOS and Linux. Windows should work, but is not tested yet
 - 🔒 **Thread-safe Operations** - Robust concurrent processing without race conditions
-- 🤖 **Smart Bot Detection** - Automatic YouTube anti-bot recovery with context-aware delays
+- 🤖 **Careful with YouTube** - Random waits, and shared pauses when YouTube blocks downloads
 - ❤️ **Liked Songs Support** - Export and process your Spotify liked songs library
 
 ## 🆕 Recent Updates
 
-**Smart Bot Detection System** 🤖
-- **Automatic recovery** from YouTube's "Sign in to confirm you're not a bot" errors
-- **Context-aware delays** (60-240 seconds) based on thread count and failure patterns  
-- **Persistent learning** - failure history survives restarts for intelligent retry
-- **Zero configuration** - works automatically with existing downloads
+**When YouTube blocks downloads** 🤖
+- **Slower pace** for long playlists, so that it happens less often
+- **All threads pause together**, then one song is tried before the others continue
+- **No song is lost** - it is tried again, and a block doesn't count as its failure
 
 **Liked Songs Integration** ❤️
 - **Complete library access** - export all your Spotify liked songs
@@ -78,6 +77,7 @@ Or one step at a time:
 ```bash
 spotyt export "My Playlist"
 spotyt search "My Playlist"
+spotyt search "My Playlist" --missing   # only songs without a video, after an earlier run
 spotyt download "My Playlist"
 ```
 
@@ -137,7 +137,7 @@ from spotyt import Download, Pipeline, Search
 pipeline = Pipeline(
     search=Search(
         length_difference=5,    # seconds a video can be longer or shorter and still count as the same length
-        candidates=5,           # how many videos are compared
+        candidates=5,           # how many songs found are compared. Later ones have to fit in every way
         pause=0.1),             # seconds between searches
     download=Download(
         quality=0,              # MP3 quality from 0 (best) to 10 (smallest files), or a bitrate such as "192K"
@@ -145,7 +145,11 @@ pipeline = Pipeline(
         sleep=(5, 15),          # random wait before each download, in seconds
         timeout=300,            # seconds for one download, with its wait
         lyrics_fallback=True,   # look for a lyrics video if the video doesn't work
-        lyrics_timeout=30),     # seconds for each search for one
+        lyrics_timeout=30,      # seconds for each search for one
+        pace=(10, 20),          # random time between the starts of two songs, for all threads together. None for no limit
+        free_songs=50,          # the first songs of a run start faster, a few seconds apart
+        pauses=(120, 300, 900), # seconds everything waits when YouTube blocks us, longer each time. Then the run stops
+        retry_every=None),      # seconds, such as 3600: don't stop, but try one song this often until it works again
     login_folder="~/.spotyt")   # where the logins are saved
 ```
 
@@ -185,42 +189,43 @@ The application uses optimized yt-dlp settings to handle YouTube's anti-bot dete
 --limit-rate 1M                       # 1MB/s bandwidth limit (appears human-like)
 --concurrent-fragments 2              # Limit fragments per video (less aggressive)
 --js-runtimes node                    # Node.js runs YouTube's JavaScript challenges
---user-agent "Chrome/139.0.0.0"      # Current Chrome user agent for authenticity
 ```
 
 **Anti-blocking features**:
 - **Default YouTube clients** - yt-dlp picks the clients that currently work
 - **Human-like timing** - Random delays and bandwidth limiting
 - **Thread-safe downloads** - Custom filenames prevent race conditions
-- **Smart Bot Detection** - Automatic recovery from YouTube's "Sign in to confirm you're not a bot" errors
+- **Changing user agents** - yt-dlp picks a recent Chrome version for every song
 
-### 🤖 Smart Bot Detection & Recovery
+### 🤖 When YouTube blocks downloads
 
-The application includes an advanced bot detection recovery system that automatically handles YouTube's anti-bot measures:
+YouTube allows about 300 videos an hour without a login. A song takes about 4 requests, so after the first 50 songs
+a new one starts every 10 to 20 seconds, no matter how many threads there are. That is about 240 songs an hour.
 
-**Detection Patterns**:
-- "Sign in to confirm you're not a bot"
-- Cookies/authentication requests
-- Browser verification prompts
+These count as a block:
+- "Sign in to confirm you're not a bot", or a captcha
+- "rate-limited by YouTube", or HTTP error 429
+- HTTP error 403 for several videos in a row. A single one is tried again once
 
-**Context-Aware Delays** (60-240 seconds):
-- **Base delay**: 80 seconds (conservative recovery time)
-- **Thread scaling**: +40% per extra concurrent thread (3 threads = longer delays)
-- **Failure rate scaling**: Doubles delay at 100% failure rate (adapts to bad conditions)
-- **Problem song penalty**: +50% for tracks that consistently fail
-- **Randomization**: ±20% variance to break predictable bot patterns
+What happens then:
+1. No thread starts another song. Running downloads finish
+2. After about 2 minutes one song is tried. If it works, the others continue
+3. If YouTube blocks again soon, the next pauses are about 5 and 15 minutes. After 10 songs without a block it starts with 2 minutes again
+4. If the last pause didn't help either, the run saves everything and stops. Run the same command again a few hours later to continue
 
-**Example Delay Scenarios**:
-- Single thread, no failures: ~70 seconds
-- 3 threads, 25% failure rate: ~160 seconds  
-- 3 threads, 50% failure rate: ~240 seconds (maximum)
-- Problem tracks: Extended delays with retry limits
+With `--keep-trying`, step 4 is different: about every hour one song is tried, and the others continue as soon as one works:
+```bash
+spotyt run "My Playlist" --keep-trying     # also: spotyt download
+```
 
-**Automatic Features**:
-- **Persistent learning**: Failure history survives restarts via JSON state tracking
-- **Intelligent retry**: Skip tracks with consistent failures (>80% failure rate)
-- **Batch awareness**: Adjust delays based on overall playlist success rate
-- **Resume integration**: Smart delays work with interrupted download recovery
+The song that was blocked is tried again with the same video, and the block doesn't count as its failure.
+Songs that failed 3 times or more for other reasons, and at least 80% of the time, are skipped.
+
+Each run ends with a summary, to see if other settings work better:
+```
+YouTube: 296 of 300 videos downloaded in 1:09:12, 260 videos per hour
+Refused by YouTube: bot check: 2. The first was video 187. Waited because of it: 4:05
+```
 
 ## 📋 Requirements
 
@@ -257,7 +262,7 @@ Everything is built on the `spotyt` library, and each part on top of it can be r
 - `spotyt/models.py` - `Playlist`: name, songs and file locations
 - `spotyt/spotify/` - Spotify Web API integration
 - `spotyt/youtube/` - YouTube Music search, matching, and the login for playlists
-- `spotyt/download/` - Downloads with yt-dlp: threads, one song, bot check delays
+- `spotyt/download/` - Downloads with yt-dlp: threads, one song, pace and pauses
 - `spotyt/store.py` - The JSON file and the download state of each song
 - `spotyt/audio/` - Tags, artwork, song filenames and checks of MP3s on disk
 - `spotyt/songs.py` - Checks the songs of a JSON file when it is loaded
@@ -277,8 +282,7 @@ The enriched JSON files now include persistent download state tracking for intel
       "status": "pending",           // pending, completed, failed, skipped
       "attempt_count": 0,            // Total download attempts
       "failure_count": 0,            // Number of failures
-      "last_error": null,            // Last error type (DL_BOT_DETECTED, etc.)
-      "delays_applied": [],          // History of smart delays used
+      "last_error": null,            // Why it failed the last time
       "file_path": null,             // Downloaded file location
       "completed_at": null           // Success timestamp
     }
@@ -445,16 +449,13 @@ python tools/json_sync.py  # Interactive mode with prompts
 **Threading issues**:
 - The race condition fixes ensure reliable concurrent processing
 
-**"Sign in to confirm you're not a bot" errors**:
-- ✅ **Automatically handled** - Smart bot detection applies 60-240 second delays
-- Logs show: `Bot detection delay: XX.X seconds`
-- System adapts delays based on failure patterns and thread count
-- No manual intervention required
+**"YouTube blocks us"**:
+- All downloads wait and continue by themselves. If that doesn't help, the run stops: run the same command again a few hours later
+- If it happens often, use fewer free songs and a slower pace, for example `Download(free_songs=0, pace=(15, 30))`
+- If it happens with the first song, update yt-dlp: `pip install -U "yt-dlp[default]"`
 
-**Smart Retry System**:
-- **Persistent state tracking** - Download attempts and failures tracked in JSON
-- **Context-aware delays** - Bot detection delays adapt to thread count and failure patterns
-- **Intelligent retry** - Failed tracks retried with smart delays to avoid repeated blocking
+**Failed songs**:
+- The next run tries them again. The state of each song is in the JSON file
 
 **Resume Interrupted Downloads**:
 - **Easiest way** - run the same `spotyt run` command again, or choose "Continue an earlier run" in the menu

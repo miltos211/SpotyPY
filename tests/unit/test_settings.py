@@ -23,7 +23,9 @@ def test_unusable_search_settings(options):
     {"quality": -1}, {"quality": 11}, {"quality": 1.5}, {"quality": True}, {"quality": "0"}, {"quality": "best"},
     {"quality": "31K"}, {"quality": "321K"}, {"quality": "192K --exec x"}, {"speed_limit": 0}, {"speed_limit": "1M"},
     {"sleep": 5}, {"sleep": (5,)}, {"sleep": (15, 5)}, {"sleep": (-1, 5)}, {"sleep": ("5", "15")},
-    {"timeout": 15}, {"timeout": None}, {"lyrics_timeout": 0}])
+    {"timeout": 15}, {"timeout": None}, {"lyrics_timeout": 0}, {"pace": 10}, {"pace": (20, 10)}, {"pace": (-1, 5)},
+    {"free_songs": -1}, {"free_songs": 1.5}, {"free_songs": True}, {"pauses": 60}, {"pauses": (60, -1)}, {"pauses": "60"}, {"pauses": None},
+    {"retry_every": 5}, {"retry_every": "1h"}, {"retry_every": True}])
 def test_unusable_download_settings(options):
     with pytest.raises(ValueError, match=next(iter(options))):
         Download(**options)
@@ -32,15 +34,16 @@ def test_unusable_download_settings(options):
 def test_usual_settings():
     """Changing one of these changes what everybody gets"""
     assert Search() == Search(length_difference=5, candidates=5, pause=0.1)
-    assert Download() == Download(quality=0, speed_limit=1, sleep=(5, 15), timeout=300, lyrics_fallback=True, lyrics_timeout=30)
+    assert Download() == Download(quality=0, speed_limit=1, sleep=(5, 15), timeout=300, lyrics_fallback=True, lyrics_timeout=30,
+                                  pace=(10, 20), free_songs=50, pauses=(120, 300, 900), retry_every=None)
     pipeline = Pipeline()
     assert (pipeline.search_settings, pipeline.download_settings) == (Search(), Download())
 
 
 def test_login_folder(monkeypatch, tmp_path):
     used = []
-    monkeypatch.setattr(load("pipeline"), "connect_spotify", used.append)
-    monkeypatch.setattr(load("pipeline"), "connect_youtube", used.append)
+    monkeypatch.setattr(load("spotify_auth"), "connect_spotify", used.append)
+    monkeypatch.setattr(load("youtube_auth"), "connect_youtube", used.append)
     monkeypatch.setenv("HOME", str(tmp_path))
     for pipeline in (Pipeline(), Pipeline(login_folder="~/mine")):
         assert (pipeline._spotify, pipeline._youtube) == (None, None)
@@ -53,10 +56,10 @@ def command_options(settings):
 
 
 def test_usual_command():
-    """Exactly what version 1.0.0 ran"""
-    assert ytdlp._build_command("url", "folder", "mp3", "Song", Download())[:19] == [
+    """Exactly what version 1.0.0 ran, but without its user agent"""
+    assert ytdlp._build_command("url", "folder", "mp3", "Song", Download()) == [
         "yt-dlp", "-x", "--audio-format", "mp3", "--audio-quality", "0", "--no-playlist", "--ignore-errors", "--force-overwrites",
-        "--sleep-interval", "5", "--max-sleep-interval", "15", "--limit-rate", "1M", "--concurrent-fragments", "2", "--js-runtimes", "node"]
+        "--sleep-interval", "5", "--max-sleep-interval", "15", "--limit-rate", "1M", "--concurrent-fragments", "2", "--js-runtimes", "node", "-o", "folder/Song.%(ext)s", "url"]
 
 
 def test_other_command():

@@ -24,5 +24,8 @@ class SpotifyError(SpotytError):
 class YouTubeError(SpotytError):
     """YouTube or YouTube Music refused a request or can't be reached"""
 
+class YouTubeBlocked(YouTubeError):
+    """YouTube still refuses all downloads after the pauses"""
+
 class QuotaExceeded(YouTubeError):
     """YouTube accepts nothing more today"""

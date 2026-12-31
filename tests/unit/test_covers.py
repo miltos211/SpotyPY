@@ -1,5 +1,8 @@
 """Finding covers: the biggest first, then smaller ones, then the next source."""
+import threading
+
 import pytest
+import requests
 
 from spotyt import CoverFinder
 from tests.support.data import JPEG, PNG, cover_url, entry, jpeg
@@ -120,7 +123,7 @@ def test_wrong_options(options):
 
 def test_download_tries_again(web, monkeypatch):
     replies = iter([web.Response(status=500), web.Response(status=429), web.Response(JPEG)])
-    monkeypatch.setattr(covers.requests, "get", lambda url, **kw: next(replies))
+    monkeypatch.setattr(covers, "_get_quickly", lambda url, **kw: next(replies))
     assert covers.download_image("u") == covers.Cover(JPEG, "image/jpeg")
 
 
@@ -153,3 +156,15 @@ def test_huge_download_is_stopped(web, monkeypatch):
     (jpeg(640), 640), (b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x03\x20", 800), (JPEG, 0), (b"", 0), (b"\xff\xd8\xff", 0), (b"GIF89a", 0)])
 def test_width(data, width):
     assert covers.image_width(data) == width
+
+
+def test_the_connection_is_kept(web, monkeypatch):
+    """And no cookies, so that every request looks like the first"""
+    monkeypatch.setattr(covers, "_connections", threading.local())
+    used = []
+    monkeypatch.setattr(requests.Session, "get", lambda session, url, **options: used.append(session) or web.Response(JPEG))
+    for number in range(3):
+        covers.download_image(f"https://img/{number}")
+    covers.ask_spotify("https://open.spotify.com/track/1")
+    assert len(used) == 4 and len(set(map(id, used))) == 1
+    assert used[0].cookies.get_policy().is_not_allowed("open.spotify.com")

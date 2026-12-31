@@ -6,10 +6,13 @@ import os
 import socket
 import stat
 import sys
+import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import requests
 
 from tests.support import modules
 from tests.support.data import JPEG, cover_url
@@ -109,8 +112,28 @@ def web(monkeypatch):
         return fake.pages.get(url, Response(status=404))
 
     covers = modules.load("covers")
-    monkeypatch.setattr(covers.requests, "get", get)
+    monkeypatch.setattr(requests.Session, "get", lambda session, url, **options: get(url, **options))
     monkeypatch.setattr(covers, "time", SimpleNamespace(sleep=lambda seconds: None))  # only there, not everywhere
+    return fake
+
+
+class Clock:
+    """Waiting for YouTube takes no time, but the clock moves on. waits: what was waited for"""
+    def __init__(self):
+        self.now, self.waits, self._lock = 1000.0, [], threading.Lock()
+
+    def sleep(self, stop, seconds):
+        with self._lock:
+            self.now += seconds
+            self.waits.append(seconds)
+        time.sleep(0.001)  # lets other threads work
+
+
+@pytest.fixture(autouse=True)
+def clock(monkeypatch):
+    pace, fake = modules.load("pace"), Clock()
+    monkeypatch.setattr(pace, "time", SimpleNamespace(monotonic=lambda: fake.now))
+    monkeypatch.setattr(pace, "_sleep", fake.sleep)
     return fake
 
 

@@ -1,8 +1,6 @@
 """Loading lists from Spotify page by page."""
 from functools import partial
 
-import spotipy
-
 from spotyt.errors import SpotifyError, SpotytError
 from spotyt.log import get_logger
 
@@ -31,12 +29,13 @@ def read_items(request, *args, limit, what, convert, hints=None):
 
 def _read_page(request, convert, hints):
     """Returns (converted items, whether there are more pages)"""
+    from spotipy import SpotifyException  # loaded late, see Pipeline
     try:
         page = request()
         return [convert(item) for item in get_field(page, "items") or []], bool(page.get("next"))
     except SpotytError:  # also if the login fails, which happens at the first request
         raise
-    except spotipy.SpotifyException as e:
+    except SpotifyException as e:
         _log_api_error(e, hints)
         raise SpotifyError(f"Spotify API: {e.reason}", e.http_status) from e
     except Exception as e:

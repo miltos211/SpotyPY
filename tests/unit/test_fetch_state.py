@@ -24,7 +24,8 @@ def test_fresh_state():
 @pytest.mark.parametrize("status, expected", [
     ("completed", {"status": "completed", "attempt_count": 1, "failure_count": 0}),
     ("failed", {"status": "failed", "attempt_count": 1, "failure_count": 1, "last_error": "why"}),
-    ("bot_detected", {"status": "failed", "attempt_count": 1, "failure_count": 1, "last_error": "why"}),
+    ("blocked", {"status": "failed", "attempt_count": 0, "failure_count": 0, "last_error": "why"}),
+    ("no_connection", {"status": "failed", "attempt_count": 0, "failure_count": 0, "last_error": "why"}),
     ("skipped", {"status": "skipped", "failure_count": 0}),
 ])
 def test_state_changes(status, expected):
@@ -40,11 +41,17 @@ def test_completed_state_describes_the_file(tmp_path):
     assert state["completed_at"]
 
 
-def test_delays_are_remembered():
-    data = {}
-    for delay in (70, 90):
-        store.update_download_state(data, "bot_detected", delay_applied=delay)
-    assert [d["delay"] for d in data["download_state"]["delays_applied"]] == [70, 90]
+@pytest.mark.parametrize("state, counts", [
+    ({"attempt_count": 3, "failure_count": 3, "delays_applied": [{"delay": 80}] * 3}, (0, 0)),
+    ({"attempt_count": 4, "failure_count": 3, "delays_applied": [{"delay": 80}]}, (3, 2)),
+    ({"attempt_count": 1, "failure_count": 0, "delays_applied": [{"delay": 80}] * 2}, (0, 0)),
+    ({"attempt_count": 3, "failure_count": 3, "last_error": "Video unavailable: The current session has been rate-limited by YouTube"}, (0, 0)),
+    ({"attempt_count": 3, "failure_count": 3, "last_error": "Video unavailable"}, (3, 3))])
+def test_blocks_that_earlier_versions_counted(state, counts):
+    state = store.get_download_state(entry(1, state=state))
+    for _ in range(2):
+        store.forget_unfair_failures(state)
+        assert (state["attempt_count"], state["failure_count"]) == counts
 
 
 @pytest.mark.parametrize("failures, attempts, skip", [
@@ -96,6 +103,19 @@ class TestJson:
         store.save_tracks([1], str(tmp_path / "new" / "x.json"))
         assert store.load_tracks(str(tmp_path / "new" / "x.json")) == [1]
 
+    def test_quick_saves_write_the_same(self, tmp_path):
+        """After any change of the download state, and without turning the other songs into text again"""
+        data, texts = [entry(n, name='Ζορμπάς "2"\n') for n in range(4)], store.SongTexts()
+        quick, normal = tmp_path / "quick.json", tmp_path / "normal.json"
+        for change in (lambda: None, lambda: store.update_download_state(data[1], "failed", error="x\ny"),
+                       lambda: store.remember_replacement(data[2], "abc"), lambda: store.remember_replacement(data[2], None)):
+            change()
+            store.save_tracks(data, str(quick), texts)
+            store.save_tracks(data, str(normal))
+            assert quick.read_bytes() == normal.read_bytes()
+        kept = texts._text(0, data[0])
+        assert texts._text(0, data[0]) is kept
+
     def test_saving_while_threads_update(self, tmp_path):
         """A save must never see a half-updated song"""
         data = [entry(n) for n in range(40)]
@@ -104,7 +124,7 @@ class TestJson:
         def work():
             while not stop.is_set():
                 for item in data:
-                    store.update_download_state(item, "bot_detected", error="x", delay_applied=1)
+                    store.update_download_state(item, "failed", error="x")
 
         threads = [threading.Thread(target=work) for _ in range(3)]
         [t.start() for t in threads]
@@ -113,7 +133,7 @@ class TestJson:
                 store.save_tracks(data, str(tmp_path / "x.json"))
                 for item in json.loads((tmp_path / "x.json").read_text()):
                     state = item["download_state"]
-                    assert state["attempt_count"] == state["failure_count"] == len(state["delays_applied"])
+                    assert state["attempt_count"] == state["failure_count"]
         finally:
             stop.set()
             [t.join() for t in threads]
@@ -127,7 +147,7 @@ class TestOneSong:
 
         def run(data, *results, lyrics=None, cancel=False):
             queue = list(results)
-            context = pool.create_shared_context([data], 2)
+            context = pool.create_shared_context([data])
 
             def download(**kwargs):
                 calls.append(kwargs)
@@ -148,14 +168,14 @@ class TestOneSong:
 
     ERROR = {"status": 500, "error": "broken"}
     PRIVATE = {"status": 404, "error": "private"}
-    BOT = {"status": 500, "error": "DL_BOT_DETECTED", "delay_applied": 90.0}
+    BOT = {"status": 429, "error": "YouTube blocks us (bot check)", "refused": "bot check"}
+    FORBIDDEN = {"status": 500, "error": "403", "refused": "403"}
 
     def test_success(self, work):
         data = entry(1)
         result = work(data, "ok")
         assert result["status"] == "downloaded" and data["download_state"]["status"] == "completed"
         assert work.calls[0]["video_url"].endswith("video000001") and work.calls[0]["custom_filename"] == "Song 1"
-        assert (work.context["batch_attempts"], work.context["batch_failures"]) == (1, 0)
 
     def test_lyrics_fallback(self, work):
         data = entry(1)
@@ -170,18 +190,27 @@ class TestOneSong:
         assert work(data, *results, lyrics=lyrics) == "failed"
         assert len(work.calls) == len(results)
         assert data["download_state"]["last_error"] == results[0]["error"]
-        assert (work.context["batch_attempts"], work.context["batch_failures"]) == (1, 1)
 
-    def test_bot_block(self, work):
+    def test_same_video_again_after_a_block(self, work, clock):
+        """Not a lyrics video, and the song isn't blamed"""
         data = entry(1)
-        assert work(data, self.BOT) == "failed"
-        state = data["download_state"]
-        assert (state["last_error"], state["delays_applied"][0]["delay"]) == ("YouTube bot detection", 90.0)
+        assert work(data, self.BOT, self.BOT, "ok", lyrics="lyr")["status"] == "downloaded"
+        assert [call["video_url"][-11:] for call in work.calls] == ["video000001"] * 3
+        assert (data["download_state"]["attempt_count"], data["download_state"]["failure_count"]) == (1, 0)
+        assert sum(clock.waits) >= (120 + 300) * 0.8
 
-    def test_history_reaches_the_delay_calculation(self, work):
-        work(entry(1, state={"failure_count": 1, "attempt_count": 2}), "ok")
-        call = work.calls[0]
-        assert (call["thread_count"], call["song_failure_count"], call["song_attempt_count"]) == (2, 1, 2)
+    def test_blocked_for_good(self, work):
+        data = entry(1)
+        with pytest.raises(load("errors").YouTubeBlocked, match="bot check"):
+            work(data, *[self.BOT] * 4)
+        state = data["download_state"]
+        assert (state["status"], state["attempt_count"], state["last_error"]) == ("failed", 0, "YouTube blocks us (bot check)")
+
+    def test_forbidden(self, work):
+        """Once is tried again. Twice, it's this video"""
+        assert work(entry(1), self.FORBIDDEN, "ok")["status"] == "downloaded"
+        assert work(entry(2), self.FORBIDDEN, self.FORBIDDEN, "ok", lyrics="lyr")["status"] == "downloaded"
+        assert work.calls[-1]["video_url"].endswith("=lyr")
 
     def test_downloader_lies_about_the_file(self, work, tmp_path):
         data = entry(1)
@@ -235,7 +264,7 @@ def test_ctrl_c_just_after_yt_dlp_was_stopped(monkeypatch, tmp_path):
     from threading import Timer
     worker, pool = load("worker"), load("pool")
     song = entry(1)
-    context = pool.create_shared_context([song], 2)
+    context = pool.create_shared_context([song])
 
     def stopped(*args):
         Timer(0.2, context["cancelled"].set).start()

@@ -20,7 +20,7 @@ def cover_url(size):
 
 FRESH_STATE = {
     "status": "pending", "attempt_count": 0, "failure_count": 0, "last_error": None,
-    "last_attempt": None, "delays_applied": [], "file_path": None, "file_size": None,
+    "last_attempt": None, "file_path": None, "file_size": None,
     "completed_at": None,
 }
 

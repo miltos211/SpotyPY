@@ -2,26 +2,29 @@
 import os
 import threading
 import time
-from typing import Any, Dict, List
-
-from ytmusicapi import YTMusic
+from typing import TYPE_CHECKING, Any, Dict, List
 
 from spotyt.config import HEADERS_FILE
 from spotyt.errors import YouTubeError
 from spotyt.log import get_logger
 from spotyt.settings import Search
 
+if TYPE_CHECKING:  # loaded late, see Pipeline
+    from ytmusicapi import YTMusic
+
 logger = get_logger("music")
 
 rate_limit_lock = threading.Lock()
 last_request_time = 0
 
-def connect_youtube_music() -> YTMusic:
+def connect_youtube_music() -> "YTMusic":
     """
     Connect to YouTube Music. Searching needs no login, but browser headers are used if they are there.
 
     Raises YouTubeError if YouTube Music can't be reached
     """
+    from ytmusicapi import YTMusic
+
     if os.path.exists(HEADERS_FILE):
         try:
             yt = YTMusic(HEADERS_FILE)
@@ -39,7 +42,7 @@ def connect_youtube_music() -> YTMusic:
     except Exception as e:
         raise YouTubeError(f"Can't reach YouTube Music: {e}") from e
 
-def search_music(yt: YTMusic, query: str, max_results: int = Search.candidates, pause: float = Search.pause) -> List[Dict[str, Any]]:
+def search_music(yt: "YTMusic", query: str, max_results: int = Search.candidates, pause: float = Search.pause) -> List[Dict[str, Any]]:
     """Search for songs, or for anything if there are none. pause: see _request(). Raises YouTubeError if the search fails"""
     try:
         # Songs are more accurate than videos
@@ -56,6 +59,23 @@ def search_music(yt: YTMusic, query: str, max_results: int = Search.candidates, 
             logger.warning(f"Search query very long ({len(query)} chars) - may cause API issues")
         if not query.strip():
             logger.warning("Empty search query provided")
+        raise YouTubeError(f"YouTube Music search failed for '{query}': {type(e).__name__}: {e}") from e
+
+def search_videos(yt: "YTMusic", query: str, max_results: int = Search.candidates, pause: float = Search.pause) -> List[Dict[str, Any]]:
+    """Search only for normal videos, which anyone can upload. Raises YouTubeError if the search fails"""
+    return _search_only(yt, query, "videos", max_results, pause)
+
+def search_isrc(yt: "YTMusic", isrc: str, pause: float = Search.pause) -> List[Dict[str, Any]]:
+    """
+    Search for one exact recording. It is the first result, or not there at all: then the results are unrelated songs.
+    Raises YouTubeError if the search fails
+    """
+    return _search_only(yt, isrc, "songs", 1, pause)
+
+def _search_only(yt, query, kind, max_results, pause):
+    try:
+        return _request(yt.search, query, pause, filter=kind, limit=max_results)
+    except Exception as e:
         raise YouTubeError(f"YouTube Music search failed for '{query}': {type(e).__name__}: {e}") from e
 
 def _request(func, query, pause=Search.pause, **options):
