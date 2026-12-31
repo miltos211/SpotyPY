@@ -217,3 +217,18 @@ def test_explaining_an_earlier_version(run, tmp_path):  # noqa: F811
     run("run", "jazz")
     (tmp_path / "out/.options").unlink()
     assert "isn't known" in run("options", "jazz")[1]
+
+
+def test_liked_songs_ask_before_the_search(pipe, asked, music):  # noqa: F811
+    result, _ = pipe.run_liked_songs()
+    before, music.searches = result.enriched_file.read_bytes(), 0
+    pipe.download_settings, asked.answer = Download(quality=9), "stop"
+    with pytest.raises(errors.SpotytError, match="nothing was changed"):
+        pipe.run_liked_songs(fresh=True)
+    assert result.enriched_file.read_bytes() == before and music.searches == 0 and asked == [["quality: 0 -> 9"]]
+
+
+def test_playlist_without_a_search(pipe):  # noqa: F811
+    for method in (pipe.check, pipe.update_covers):
+        with pytest.raises(errors.SpotytError, match="run the search first"):
+            method(pipe.export("jazz"))

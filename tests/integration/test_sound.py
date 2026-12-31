@@ -1,5 +1,6 @@
 """The volume and the end of songs: new ones, and those that are there. With the real ffmpeg and made-up sounds."""
 import shutil
+from dataclasses import replace
 
 import pytest
 from mutagen.id3 import ID3, TXXX
@@ -13,6 +14,7 @@ from tests.support.modules import load
 from tests.unit.test_loudness import make_sound
 
 measure, volume = load("loudness").measure, load("volume")
+remembered_options = load("remembered").remembered_options
 FFMPEG = shutil.which("ffmpeg")
 pytestmark = [pytest.mark.usefixtures("web"), pytest.mark.slow, pytest.mark.skipif(not FFMPEG, reason="needs ffmpeg")]
 OFF, FILE, TRIM = Sound(volume="off"), Sound(volume="file"), Sound(volume="off", trim_silence=True)
@@ -175,3 +177,19 @@ def test_command(run, studio, pipe):  # noqa: F811
     assert code == 0 and "changes the sound" in out and "Changed: 1" in out and song(playlist).read_bytes() != files
     code, out = sound_command( "--same-options")
     assert code == 0 and "Changed: 0" in out
+
+
+@pytest.mark.parametrize("answer, used", [("same", "192K"), ("new", "0")])
+def test_quality_is_asked_about(studio, pipe, monkeypatch, answer, used):  # noqa: F811
+    """Only if MP3s are converted. It isn't remembered, because the others keep theirs"""
+    pipe.download_settings = replace(pipe.download_settings, quality="192K")
+    playlist = studio(FILE, "mp3")
+    mine = pipe.download_settings = replace(pipe.download_settings, quality=0)
+    questions, qualities, editor = [], [], pipe._sound_editor
+    pipe.on_other_options = lambda playlist, changes: questions.append([str(change) for change in changes]) or answer
+    monkeypatch.setattr(pipe, "_sound_editor", lambda playlist: qualities.append(str(pipe.download_settings.quality)) or editor(playlist))
+    adjust(pipe, playlist, FILE)
+    assert questions == [["quality: 192K -> 0"]] and qualities == [used]
+    assert pipe.download_settings is mine and remembered_options(playlist)["quality"] == "192K"
+    pipe.on_other_options = lambda *args: pytest.fail("tags have no quality") if any(change.option.name == "quality" for change in args[1]) else "new"
+    adjust(pipe, playlist, Sound())

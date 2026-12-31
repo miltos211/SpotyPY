@@ -84,7 +84,7 @@ Not every command asks the same way:
 | Command | What it does |
 | --- | --- |
 | `run`, `sync`, `download`, `search --missing` | Asks. `y` is only for new songs |
-| `update`, `sound`, `rename` | Asks. `y` changes all songs you have. `--preview` shows the differences without asking, and remembers nothing |
+| `update`, `sound`, `rename` | Asks. `y` changes all songs you have. `--preview` shows the differences without asking, and remembers nothing. `sound` also asks about `quality` if it converts MP3s |
 | `search`, `covers`, `lyrics` | Doesn't ask, uses the new ones and remembers them |
 
 `covers` and `lyrics` have no `--same-options`, so type the options or the preset of the playlist again.

@@ -56,8 +56,7 @@ spotyt run "My Playlist"            # broken: downloads the same video again
 spotyt run "My Playlist" --fresh    # wrong length: also searches the videos of the playlist again
 ```
 
-A new search can find the same video again. Don't use `--fresh` for your liked songs: on another day it downloads all of them again
-into a new folder. See [Troubleshooting](troubleshooting.md) for wrong songs.
+A new search can find the same video again. See [Troubleshooting](troubleshooting.md) for wrong songs.
 
 ## details
 
@@ -117,7 +116,8 @@ spotyt update "My Playlist" --undo    # the last update. Again: the one before
 - The last 10 updates of each playlist can be taken back, also one that was stopped halfway
 - The old tags, covers and remembered options come back. A tag or cover that was changed again since then stays as it is
 - It also works after `rename`
-- The MP3s have to be in their place. Songs that aren't there are left out, and that update can't be taken back again later
+- The MP3s have to be in their place. If none of them is there, nothing happens and you can try again.
+  If only some are missing, those are left out, and that update can't be taken back again later
 - The old values are in `out/.undo`. If you delete that folder, nothing can be taken back
 
 `--undo` is only for `update`, not for the other commands.

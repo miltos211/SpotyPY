@@ -182,7 +182,7 @@ YouTube has no MP3s, so every new song is converted once. That can't be avoided.
 Songs that need no change are not converted again. Changing the values later doesn't add up, because `spotyt` starts from the unedited MP3 each time.
 That needs the unedited copies.
 
-`spotyt sound` converts with `--quality 0`, the best. If you downloaded with another quality, write it here as well.
+`spotyt sound` converts with `--quality 0`, the best. If you downloaded with another quality, you are asked first. To keep yours, write it here as well.
 
 ### Unedited copies
 
@@ -213,7 +213,7 @@ Put the pattern in quotes. A `/` makes a folder.
 | --- | --- |
 | `{title}` | The title as on Spotify. Has to be in the name of the file, not only in a folder |
 | `{artist}`, `{artists}` | The first artist, or all of them |
-| `{albumartist}`, `{album}` | The artist of the album, and the album as in the tags |
+| `{albumartist}`, `{album}` | The artist of the album, and the album as `spotyt` wrote it into the tags |
 | `{year}` | Of that album, also if the year in the tags is an earlier one |
 | `{track}` | `07`, or `2-07` if the album has several discs |
 | `{genre}` | The first one |

@@ -120,6 +120,14 @@ def restore_options(playlist, values, group):
                 known[option.name] = values[option.name]
         save_tracks(everything, str(path))
 
+def _settings_of(pipeline, groups):
+    return {group: getattr(pipeline, GROUPS[group]) for group in groups}
+
+def _put_back(pipeline, settings, preset):
+    pipeline.preset = preset
+    for group, value in settings.items():
+        setattr(pipeline, GROUPS[group], value)
+
 @contextmanager
 def lasting_options(pipeline, playlist, *groups, ask=True):
     """
@@ -127,7 +135,7 @@ def lasting_options(pipeline, playlist, *groups, ask=True):
     pipeline decides. With its answer "same" the pipeline has the earlier options until this ends.
     ask: False if all songs get the new ones anyway
     """
-    options, before = options_of(*groups, lasting=True), {group: getattr(pipeline, GROUPS[group]) for group in groups}
+    options, before = options_of(*groups, lasting=True), _settings_of(pipeline, groups)
     preset = pipeline.preset
     changes = _changes(playlist, before, options) if ask and _has_songs(playlist) else []
     answer = _decide(pipeline, playlist, changes) if changes else NEW
@@ -138,28 +146,26 @@ def lasting_options(pipeline, playlist, *groups, ask=True):
             _remember(playlist, _values(before, options), pipeline.preset)
         yield
     finally:
-        pipeline.preset = preset
-        for group, settings in before.items():
-            setattr(pipeline, GROUPS[group], settings)
+        _put_back(pipeline, before, preset)
 
 @contextmanager
-def options_for_update(pipeline, playlist, group, preview=False):
+def options_for_update(pipeline, playlist, group, preview=False, also=()):
     """
     Like lasting_options(), if the songs that are there get the new options too: they are remembered once that is done.
-    preview: remembers nothing
+    preview: remembers nothing. also: names of options in other groups that matter here. They are asked about, but not remembered
     """
-    options, mine, preset = options_of(group, lasting=True), getattr(pipeline, GROUPS[group]), pipeline.preset
-    changes = _changes(playlist, {group: mine}, options) if pipeline.on_other_options and _has_songs(playlist) else []
+    options, others, preset = options_of(group, lasting=True), [option for option in OPTIONS if option.name in also], pipeline.preset
+    mine = _settings_of(pipeline, [group, *(option.group for option in others)])
+    changes = _changes(playlist, mine, [*options, *others]) if pipeline.on_other_options and _has_songs(playlist) else []
     same = bool(changes) and _decide(pipeline, playlist, changes) == SAME
     try:
         if same:
             _go_back(pipeline, changes)
         yield
         if not same and not preview:
-            _remember(playlist, _values({group: mine}, options), pipeline.preset)
+            _remember(playlist, _values(mine, options), pipeline.preset)
     finally:
-        pipeline.preset = preset
-        setattr(pipeline, GROUPS[group], mine)
+        _put_back(pipeline, mine, preset)
 
 def _decide(pipeline, playlist, changes):
     if pipeline.on_other_options is None:

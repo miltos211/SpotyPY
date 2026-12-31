@@ -111,7 +111,20 @@ def test_liked_songs(pipe, spotify, caplog):
     result.enriched_file.rename(older)
     assert pipe.run_liked_songs()[0].name == "liked_songs_01-01-20"
     assert "earlier version" in caplog.text
-    assert pipe.run_liked_songs(fresh=True)[0].name == result.name
+    assert pipe.run_liked_songs(fresh=True)[0].name == "liked_songs_01-01-20"
+
+
+def test_liked_songs_from_another_day_again(pipe, spotify, ytdlp_command):
+    """fresh keeps the name of the latest run, so its songs are found"""
+    result, _ = pipe.run_liked_songs()
+    older = "liked_songs_01-01-20"
+    result.enriched_file.rename(pipe.folder / f"out/{older}-enriched.json")
+    result.songs_folder.rename(pipe.folder / "songs" / older)
+    spotify.items.append(spotify_item(3))
+    again, counts = pipe.run_liked_songs(fresh=True)
+    assert (again.name, len(again.songs)) == (older, 3) and (counts["success"], counts["skipped"]) == (1, 2)
+    assert [folder.name for folder in (pipe.folder / "songs").iterdir()] == [older]
+    assert pipe.run_liked_songs()[0].name == older and pipe.run_liked_songs(limit=1)[0].name == f"{result.name}_first_1"
 
 
 def test_first_liked_songs(pipe):

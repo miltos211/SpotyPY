@@ -330,11 +330,11 @@ What each method can raise. `FileError` is possible in all that use files, so it
 | `new_songs` | `LoginError`, `SpotifyError`, `SpotytError` if it isn't known which list on Spotify it is |
 | `run`, `run_liked_songs`, `sync`, `sync_liked_songs` | Everything that their steps raise |
 | `check`, `adjust_sound` | `ToolMissing` without ffmpeg |
-| `undo_update` | `SpotytError` if there is nothing to take back |
+| `undo_update` | `SpotytError` if there is nothing to take back, or no MP3 is in its place |
 | `add_details` | `LoginError` |
 
 - `search_missing`, `download`, `push`, `new_songs` and the methods for songs you already have need a playlist that was searched.
-  Without that they raise a `SpotytError`. The exceptions are `check()` and `update_covers()`, which report all songs as `missing`, and `without_details()`
+  Without that they raise a `SpotytError`. The exception is `without_details()`
 - One failed song is not an error. It is in the counts, and the others continue
 - If the quota runs out while `push()` adds videos, that is no error either. The rest is in `left`
 - Wrong settings, presets or numbers of threads raise a `ValueError`, which is not a `SpotytError`

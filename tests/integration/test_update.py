@@ -1,5 +1,6 @@
 """spotyt update: songs that are already there get today's tags, and it can be taken back."""
 import json
+import shutil
 from types import SimpleNamespace
 
 import pytest
@@ -256,3 +257,16 @@ def test_undo_file_is_readable(pipe, old):  # noqa: F811
     pipe.update(old)
     first, *lines = undo.last_update(old)[0].read_text().splitlines()
     assert json.loads(first) == {"options": {}} and {json.loads(line)["file"] for line in lines} == {"Song 1.mp3", "Song 2.mp3"}
+
+
+def test_undo_when_the_songs_are_somewhere_else(pipe, old):  # noqa: F811
+    before, moved = tags(old), old.songs_folder.with_name("moved")
+    pipe.update(old)
+    old.songs_folder.rename(moved)
+    with pytest.raises(errors.SpotytError, match="nothing was taken back"):
+        pipe.undo_update(old)
+    assert remembered_options(old)["artists"] == "all"
+    if old.songs_folder.exists():
+        shutil.rmtree(old.songs_folder)
+    moved.rename(old.songs_folder)
+    assert pipe.undo_update(old) == DONE and tags(old) == before

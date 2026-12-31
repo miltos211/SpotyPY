@@ -144,9 +144,6 @@ spotyt run "My Playlist" --fresh
 This exports and searches again. Songs you have are kept. For a single song, set `attempt_count` and `failure_count` in its
 `download_state` to 0 instead, while no run is active.
 
-Don't use `--fresh` for this with your liked songs. Their folder is named after the day of the export, so on another day everything
-is downloaded again into a new folder. Change the numbers instead.
-
 ### It is only there once
 
 ```

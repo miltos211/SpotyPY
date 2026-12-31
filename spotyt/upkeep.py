@@ -37,6 +37,7 @@ class Upkeep:
         Looks for broken songs, and for those with another length than on Spotify (max_length_difference of the search).
         Only looks, changes nothing. See check_songs() in audio/check.py for on_progress and the result
         """
+        self._check_searched(playlist)
         most = self.search_settings.max_length_difference
         return check_songs(playlist.songs, self._paths(playlist), self.threads, most, on_progress)
 
@@ -60,7 +61,8 @@ class Upkeep:
     def undo_update(self, playlist, on_progress=None):
         """
         Takes back the last update(), also one that was stopped halfway. Again: the one before. Tags that were changed
-        since then stay as they are. on_progress and the counts are those of update(). Raises SpotytError if there is none
+        since then stay as they are. on_progress and the counts are those of update(). Raises SpotytError if there is none, or
+        if no MP3 is in its place
         """
         self._check_searched(playlist)
         with self._changing_songs(playlist):
@@ -69,6 +71,8 @@ class Upkeep:
                 raise SpotytError(f"There is no update of {playlist.name} to take back")
             file, options, changes = last
             counts = undo_songs(playlist.songs, self._paths(playlist), partial(changes_of, changes), partial(old_cover, file), self.threads, on_progress)
+            if counts["missing"] and not (counts["changed"] or counts["same"] or counts["failed"]):
+                raise SpotytError(f"No MP3 of {playlist.name} is in {playlist.songs_folder}, so nothing was taken back. It can be tried again")
             if not counts["failed"]:  # otherwise it can be tried again
                 restore_options(playlist, options, "tags")
                 forget_update(file)
@@ -80,6 +84,7 @@ class Upkeep:
         of the CoverFinder. The music stays as it is.
         on_progress(done, total, song, result) and the counts: {"updated", "kept", "failed", "missing"}, see audio/artwork.py
         """
+        self._check_searched(playlist)
         with lasting_options(self, playlist, "covers", ask=False), self._changing_songs(playlist):
             return replace_covers(self._with_albums(playlist), self._paths(playlist), self.covers, on_progress)
 
@@ -99,10 +104,12 @@ class Upkeep:
         """
         Gives songs that are already downloaded the volume and the end that new ones get, see Sound in settings.py. Songs that were changed
         before are made again from the unedited file. With Sound(volume="off") they are as they were.
-        preview: only measure, change nothing. on_progress and the counts: see adjust_sound() in audio/sound.py. on_other_options is asked first
+        preview: only measure, change nothing. on_progress and the counts: see adjust_sound() in audio/sound.py. on_other_options is asked first,
+        also about the quality if MP3s are converted
         """
         self._check_searched(playlist)
-        with options_for_update(self, playlist, "sound", preview), nullcontext() if preview else self._changing_songs(playlist):
+        also = ["quality"] * self.sound_settings.edits
+        with options_for_update(self, playlist, "sound", preview, also), nullcontext() if preview else self._changing_songs(playlist):
             return adjust_sound(playlist.songs, self._paths(playlist), self._sound_editor(playlist), self.threads, preview, on_progress)
 
     def _sound_editor(self, playlist):
@@ -118,7 +125,7 @@ class Upkeep:
         with options_for_update(self, playlist, "files", preview), nullcontext() if preview else self._working_on(playlist), \
                 nullcontext() if preview else self._changing_songs(playlist):
             folder, songs, names = str(playlist.songs_folder), playlist.songs, self._names(playlist)
-            new = new_filenames(self._with_albums(playlist), names, folder, self.file_settings.names)
+            new = new_filenames(self._with_albums(playlist, self._used_original_albums(playlist)), names, folder, self.file_settings.names)
             if preview:
                 return preview_names(songs, names, new, on_progress)
             return rename_songs(songs, names, new, folder, playlist.unedited_folder, partial(save_tracks, songs, str(playlist.enriched_file)), on_progress)
@@ -161,8 +168,15 @@ class Upkeep:
         """How many songs add_details() could add something to. Doesn't ask Spotify"""
         return lacking_details([song.get("spotify", song) for song in playlist.songs])
 
-    def _with_albums(self, playlist):
-        return with_original_albums(playlist.songs, self._names(playlist), str(playlist.songs_folder), self.tag_settings.original_album)
+    def _with_albums(self, playlist, original=None):
+        """original: instead of original_album of the tag settings"""
+        use = self.tag_settings.original_album if original is None else original
+        return with_original_albums(playlist.songs, self._names(playlist), str(playlist.songs_folder), use)
+
+    def _used_original_albums(self, playlist):
+        """If the tags have them, because names with an album have to fit the tags. None if it isn't known"""
+        known = remembered_options(playlist).get("original-album")
+        return known and known == "on"
 
     def _changing_songs(self, playlist):
         """Keeps other runs away from the MP3s"""

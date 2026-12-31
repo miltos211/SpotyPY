@@ -69,7 +69,7 @@ spotyt run "My Playlist" --fresh
 ```
 
 Exports and searches everything again, and forgets earlier failed attempts. MP3s that are already in the playlist's folder are kept,
-even if the search now finds another video. For liked songs, read [the note below](#liked-songs) first.
+even if the search now finds another video.
 
 ### Stopping with Ctrl+C
 
@@ -120,7 +120,7 @@ complete run by themselves, from any day.
 
 - `--limit` takes only the newest songs, and works with `run` and `export`. These songs get files of their own
   (`liked_songs_DD-MM-YY_first_10`), and never count as the complete run. A run with `--limit` always exports and searches again.
-- `--fresh` on another day makes a new name with a new folder, so all songs are downloaded again. To get new songs, use `sync` instead.
+- `--fresh` searches the latest complete run again. It keeps its name, with the day of the first export, and its MP3s.
 
 `download`, `push` and a complete `search` don't have `--liked-songs`. Use the name there:
 

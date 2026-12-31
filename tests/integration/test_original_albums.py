@@ -4,7 +4,7 @@ import json
 import pytest
 from mutagen.id3 import APIC, ID3
 
-from spotyt import CoverFinder, Download, Tags
+from spotyt import CoverFinder, Download, Files, Tags
 from tests.conftest import Response
 from tests.integration.test_pipeline import music, pipe, spotify  # noqa: F401 (fixtures)
 from tests.integration.test_spotyt_command import run  # noqa: F401 (fixture)
@@ -145,3 +145,15 @@ def test_command(run, spotify, web):  # noqa: F811
     assert code == 0 and "cover of the album: Greatest Hits -> Album" in shown
     assert "Greatest Hits" not in run("update", "jazz", "--preview", "--no-original-album", "--yes")[1]
     assert run("update", "jazz")[0] == 0 and "cover of the album: Album -> Greatest Hits" in run("update", "jazz", "--undo")[1]
+
+
+def test_folders_have_the_album_of_the_tags(albums, best_of):
+    """Also if the tags were made with other options than those of the pipeline"""
+    albums.tag_settings = OWN
+    albums.update(best_of)
+    albums.tag_settings, albums.file_settings = Tags(), Files(names="{album}/{title}")
+    albums.rename(best_of)
+    assert about(best_of, "Greatest Hits/One")[0] == "Greatest Hits"
+    albums.update(best_of)
+    albums.rename(best_of)
+    assert about(best_of, "Album/One")[0] == "Album"

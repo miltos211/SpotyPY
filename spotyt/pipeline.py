@@ -8,7 +8,7 @@ from pathlib import Path
 from spotyt.audio.covers import CoverFinder
 from spotyt.config import DEFAULT_THREADS, MAX_THREADS
 from spotyt.download.pool import download_sequential, download_threaded
-from spotyt.earlier import EarlierRuns, read_enriched
+from spotyt.earlier import EarlierRuns, latest_liked_songs, read_enriched
 from spotyt.errors import DamagedFile, FileError, SpotytError, YouTubeError
 from spotyt.locks import locked
 from spotyt.log import get_logger
@@ -111,15 +111,21 @@ class Pipeline(EarlierRuns, Upkeep, Sync):
         since then, see sync(). fresh: export and search again. Songs already downloaded are always kept.
         Returns the Playlist and the counts of download()
         """
-        if fresh:  # asks before the search, not after it
-            with lasting_options(self, Playlist(self.name_of(playlist), self.folder), "download", "tags", "covers", "lyrics", "sound", "files"):
-                return self._run(None, lambda: self.export(playlist))
+        if fresh:
+            return self._run_again(self.name_of(playlist), lambda: self.export(playlist))
         return self._run(self.earlier_run(playlist), lambda: self.export(playlist))
 
     def run_liked_songs(self, limit=None, fresh=False):
-        """Like run(). Continues the latest run from any day, unless there is a limit"""
-        earlier = None if fresh or limit else self.earlier_liked_songs()
-        return self._run(earlier, lambda: self.export_liked_songs(limit))
+        """Like run(). Continues the latest run from any day, unless there is a limit. fresh: that run keeps its name and its songs"""
+        if fresh or limit:
+            name = self._liked_songs_name(limit) if limit else latest_liked_songs(self.folder, self._finder.names) or self._liked_songs_name()
+            return self._run_again(name, lambda: self._export_liked_songs(name, limit))
+        return self._run(self.earlier_liked_songs(), self.export_liked_songs)
+
+    def _run_again(self, name, export):
+        """Asks about other options before the search, not after it"""
+        with lasting_options(self, Playlist(name, self.folder), "download", "tags", "covers", "lyrics", "sound", "files"):
+            return self._run(None, export)
 
     def _run(self, earlier, export):
         if earlier:
@@ -144,7 +150,12 @@ class Pipeline(EarlierRuns, Upkeep, Sync):
 
     def export_liked_songs(self, limit=None):
         """Step 1 for the liked songs, newest first. limit: only the first ones, in files of their own"""
-        name = os.path.basename(liked_songs_path()[0]) + (f"_first_{limit}" if limit else "")
+        return self._export_liked_songs(self._liked_songs_name(limit), limit)
+
+    def _liked_songs_name(self, limit=None):
+        return os.path.basename(liked_songs_path()[0]) + (f"_first_{limit}" if limit else "")
+
+    def _export_liked_songs(self, name, limit):
         if self._finder.names.owner(name) not in (None, LIKED_SONGS):
             raise SpotytError(f"The files called {name} belong to a playlist with that name. Move or rename them first")
         result = self._save_export(Playlist(name, self.folder), get_liked_songs(self._spotify, limit, self.export_settings.tries))
